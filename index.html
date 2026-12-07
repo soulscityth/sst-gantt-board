@@ -660,6 +660,8 @@ button.scorerow:hover,button.reviewrow:hover{border-color:var(--border-strong);b
 .triproutes{min-width:190px}
 .triproute{display:block;white-space:nowrap}
 .triproute+.triproute{margin-top:2px}
+.triptoll{color:var(--text-2)}
+.triptoll::before{content:"";display:inline-block;width:6px;height:6px;border-radius:2px;background:var(--s-postponed);margin-right:6px;vertical-align:middle}
 .triproute i{
   font-style:normal;color:var(--muted);margin-left:6px;font-size:11px;
   font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;
@@ -667,6 +669,10 @@ button.scorerow:hover,button.reviewrow:hover{border-color:var(--border-strong);b
 /* route editor rows inside the trip dialog */
 .rtrow{display:grid;grid-template-columns:1fr 14px 1fr 82px 24px;gap:6px;align-items:center}
 .rtrow+.rtrow{margin-top:6px}
+.tlrow{display:grid;grid-template-columns:1fr 110px 24px;gap:6px;align-items:center}
+.tlrow+.tlrow{margin-top:6px}
+.tlrow .iconbtn{opacity:.55}
+.tlrow .iconbtn:hover{opacity:1}
 .rtarrow{color:var(--muted);text-align:center;font-size:12px}
 .rtrow .rt-del{opacity:.55}
 .rtrow .rt-del:hover{opacity:1}
@@ -912,7 +918,10 @@ var I18N = {
     trip_empty_body:"บันทึกการเดินทางของทีมไว้ที่นี่ แล้วสรุปยอดรวมรายคนตอนสิ้นเดือนเพื่อเบิกค่าเดินทาง",
     trip_add_title:"เพิ่มการเดินทาง", trip_edit_title:"แก้ไขการเดินทาง",
     trip_from_ph:"เช่น ออฟฟิศ", trip_to_ph:"เช่น โรงเรียนสวนกุหลาบ",
-    trip_note:"หมายเหตุ", trip_note_ph:"เช่น ไปส่งอุปกรณ์ / ค่าทางด่วน 50 บาท",
+    trip_note:"หมายเหตุ", trip_note_ph:"เช่น ไปส่งอุปกรณ์",
+    trip_tolls:"ค่าทางด่วน", trip_add_toll:"+ เพิ่มค่าทางด่วน", trip_del_toll:"ลบรายการนี้",
+    trip_toll_name_ph:"ชื่อด่าน เช่น ด่านดินแดง", trip_toll_fare_ph:"ราคา (บาท)", trip_toll_prefix:"ทางด่วน",
+    trip_toll_hint:"ค่าทางด่วนบวกเพิ่มจากค่าเดินทาง ใส่แค่ชื่อด่านกับราคา",
     hours_label:"ชั่วโมงทำงาน", hours_add:"+ เพิ่มชั่วโมง", hours_del:"ลบรายการนี้",
     hours_unit:"ชม.", hours_pending:"— รออนุมัติ —", hours_approved_fmt:"อนุมัติโดย {name} · {date}",
     hours_hint:"อนุมัติได้เฉพาะ {names} — ระบบจะบันทึกว่าใครอนุมัติและเมื่อไหร่",
@@ -1137,7 +1146,10 @@ var I18N = {
     trip_empty_body:"Log the team's trips here, then read off each person's monthly total when it's time to reimburse travel.",
     trip_add_title:"Add Trip", trip_edit_title:"Edit Trip",
     trip_from_ph:"e.g. Office", trip_to_ph:"e.g. Suankularb School",
-    trip_note:"Note", trip_note_ph:"e.g. delivering equipment / 50 THB tolls",
+    trip_note:"Note", trip_note_ph:"e.g. delivering equipment",
+    trip_tolls:"Expressway tolls", trip_add_toll:"+ Add toll", trip_del_toll:"Remove this toll",
+    trip_toll_name_ph:"Toll plaza, e.g. Din Daeng", trip_toll_fare_ph:"Price (THB)", trip_toll_prefix:"Toll",
+    trip_toll_hint:"Tolls are paid on top of the travel amount — just the plaza name and the price",
     hours_label:"Work hours", hours_add:"+ Add hours", hours_del:"Remove this entry",
     hours_unit:"h", hours_pending:"— Pending approval —", hours_approved_fmt:"Approved by {name} · {date}",
     hours_hint:"Only {names} can approve — the app records who approved and when.",
@@ -3011,10 +3023,17 @@ function tripRate(t){ return isFareTrip(t) ? 0 : (TRIP_RATES[t.vehicle] || TRIP_
    by hand against the table */
 /* kept to the satang: rounding each trip to whole baht first made a 421.80
    trip read 422 and the month total a sum of already-rounded figures */
-function tripBaht(t){
+/* what the journey itself pays: km × rate, or the fares for public transport */
+function tripTravelBaht(t){
   if(isFareTrip(t)) return Math.round((t.routes||[]).reduce(function(a, r){ return a + legFare(r); }, 0) * 100) / 100;
   return Math.round(tripKm(t) * tripRate(t) * 100) / 100;
 }
+/* expressway tolls, paid on top at what was actually charged: [{name, fare}] */
+function tripTolls(t){ return Array.isArray(t && t.tolls) ? t.tolls : []; }
+function tripTollBaht(t){
+  return Math.round(tripTolls(t).reduce(function(a, x){ return a + legFare(x); }, 0) * 100) / 100;
+}
+function tripBaht(t){ return Math.round((tripTravelBaht(t) + tripTollBaht(t)) * 100) / 100; }
 /* a leg's figure as shown beside it: distance, or the fare for public transport */
 function legLabel(t, r){ return isFareTrip(t) ? fmtBaht(legFare(r))+" ฿" : fmtKm(legKm(r)); }
 /* trailing zeros look wrong on a distance ("12.50 km"), but so does dropping
@@ -3121,6 +3140,9 @@ function tripsView(){
       '<td class="triproutes" data-l="'+esc(tr("trip_routes"))+'">'+(t.routes||[]).map(function(rt){
         return '<span class="triproute">'+esc(rt.from||"")+' &rarr; '+esc(rt.to||"")+
           '<i>'+esc(legLabel(t, rt))+'</i></span>';
+      }).join("")+tripTolls(t).map(function(x){
+        return '<span class="triproute triptoll">'+esc(tr("trip_toll_prefix"))+' '+esc(x.name||"")+
+          '<i>'+esc(fmtBaht(legFare(x)))+' ฿</i></span>';
       }).join("")+'</td>'+
       '<td data-l="'+esc(tr("trip_vehicle"))+'">'+esc(vehicleLabel(t.vehicle))+'</td>'+
       '<td class="num" data-l="'+esc(tr("trip_km"))+'">'+(isFareTrip(t)?'&mdash;':esc(fmtKm(tripKm(t))))+'</td>'+
@@ -3225,6 +3247,10 @@ function openTrip(id){
     '<div class="field"><label>'+esc(tr("trip_routes"))+'</label><div id="f-tr-routes"></div>'+
       '<button type="button" class="btn sm" id="f-tr-addroute" style="align-self:flex-start;margin-top:6px">'+esc(tr("trip_add_route"))+'</button>'+
     '</div>'+
+    '<div class="field"><label>'+esc(tr("trip_tolls"))+'</label><div id="f-tr-tolls"></div>'+
+      '<button type="button" class="btn sm" id="f-tr-addtoll" style="align-self:flex-start;margin-top:6px">'+esc(tr("trip_add_toll"))+'</button>'+
+      '<span class="hint">'+esc(tr("trip_toll_hint"))+'</span>'+
+    '</div>'+
     '<div class="field"><label>'+esc(tr("trip_note"))+'</label><input id="f-tr-note" value="'+esc(t.note||"")+'" placeholder="'+esc(tr("trip_note_ph"))+'"></div>'+
     '<span class="hint" id="tr-hint"></span>'+
     '<span class="hint" id="tr-warn" style="display:none;color:var(--danger)">'+esc(tr("trip_route_warn"))+'</span>',
@@ -3276,6 +3302,38 @@ function openTrip(id){
     });
   }
   renderRoutes();
+
+  /* tolls: same edit-a-copy pattern as the routes, but just name + price —
+     no from/to, and none at all is the normal case */
+  var tollDraft = JSON.parse(JSON.stringify(tripTolls(t)));
+  function readTolls(){
+    document.querySelectorAll("[data-toll-i]").forEach(function(row){
+      var i = +row.getAttribute("data-toll-i");
+      if(!tollDraft[i]) return;
+      tollDraft[i].name = row.querySelector(".tl-name").value;
+      tollDraft[i].fare = Math.max(0, parseFloat(row.querySelector(".tl-fare").value) || 0);
+    });
+  }
+  function renderTolls(){
+    document.getElementById("f-tr-tolls").innerHTML = tollDraft.map(function(x, i){
+      return '<div class="tlrow" data-toll-i="'+i+'">'+
+        '<input class="tl-name" value="'+esc(x.name||"")+'" placeholder="'+esc(tr("trip_toll_name_ph"))+'">'+
+        '<input class="tl-fare" type="number" min="0" step="0.01" inputmode="decimal" value="'+esc(String(legFare(x)||""))+'" placeholder="'+esc(tr("trip_toll_fare_ph"))+'">'+
+        '<button type="button" class="iconbtn" data-toll-del="'+i+'" title="'+esc(tr("trip_del_toll"))+'">&#10005;</button>'+
+      '</div>';
+    }).join("");
+    document.querySelectorAll("[data-toll-del]").forEach(function(b){
+      b.onclick = function(){ readTolls(); tollDraft.splice(+b.getAttribute("data-toll-del"), 1); renderTolls(); };
+    });
+  }
+  renderTolls();
+  document.getElementById("f-tr-addtoll").onclick = function(){
+    readTolls();
+    tollDraft.push({name:"", fare:0});
+    renderTolls();
+    var rows = document.querySelectorAll(".tlrow .tl-name");
+    if(rows.length) rows[rows.length-1].focus();
+  };
   document.getElementById("f-tr-veh").onchange = function(){ readRoutes(); renderRoutes(); };
   document.getElementById("f-tr-addroute").onclick = function(){
     readRoutes();
@@ -3309,6 +3367,10 @@ function openTrip(id){
     t.sectId = document.getElementById("f-tr-proj").value;
     t.vehicle = document.getElementById("f-tr-veh").value;
     t.routes = routes;
+    readTolls();
+    /* a toll row needs a price to mean anything; an unnamed one keeps its price */
+    t.tolls = tollDraft.filter(function(x){ return legFare(x) > 0; })
+                       .map(function(x){ return {name:String(x.name||"").trim(), fare:legFare(x)}; });
     t.note = document.getElementById("f-tr-note").value.trim();
     if(isNew) state.trips.push(t);
     /* jump the view to the month the trip actually lands in, so a trip
@@ -3368,8 +3430,11 @@ function exportTripsCsv(){
         i===0 ? fmtShort(t.date) : "", i===0 ? projectLabel(t.sectId) : "",
         rt.from||"", rt.to||"", isFareTrip(t) ? "" : fmtKm(legKm(rt)),
         i===0 ? vehicleLabel(t.vehicle) : "", i===0 ? (isFareTrip(t) ? "fare" : String(tripRate(t))) : "",
-        isFareTrip(t) ? fmtBaht(legFare(rt)) : (i===0 ? fmtBaht(tripBaht(t)) : ""), i===0 ? (t.note||"") : ""
+        isFareTrip(t) ? fmtBaht(legFare(rt)) : (i===0 ? fmtBaht(tripTravelBaht(t)) : ""), i===0 ? (t.note||"") : ""
       ]);
+    });
+    tripTolls(t).forEach(function(x){
+      lines.push(["","","","", "Toll", x.name||"", "", "", "", fmtBaht(legFare(x)), ""]);
     });
   });
   function blank(){ return ["","","","","","","","","","",""]; }
@@ -3502,8 +3567,10 @@ function claimLegText(t){
       (isFareTrip(t) ? fmtBaht(legFare(rt))+" บาท" : fmtKm(legKm(rt))+" กม.")+")";
   }).join(" และ ");
   var proj = projectLabel(t.sectId);
+  var tolls = tripTolls(t).map(function(x){ return (x.name ? x.name+" " : "")+fmtBaht(legFare(x))+" บาท"; });
   return "วันที่ "+thaiDateShort(t.date)+(proj ? " "+proj : "")+" — "+legs+
-    " — "+claimVehicleShort(t.vehicle)+(isFareTrip(t) ? " ตามค่าโดยสารจริง" : " "+tripRate(t)+" บาท/กม.");
+    " — "+claimVehicleShort(t.vehicle)+(isFareTrip(t) ? " ตามค่าโดยสารจริง" : " "+tripRate(t)+" บาท/กม.")+
+    (tolls.length ? " + ค่าทางด่วน "+tolls.join(", ") : "");
 }
 function uniq(arr){
   var out = [];
@@ -3570,8 +3637,11 @@ function exportTripsClaimXlsx(btn){
           i===0 ? thaiDateShort(t.date) : "", i===0 ? projectLabel(t.sectId) : "",
           rt.from||"", rt.to||"", isFareTrip(t) ? "" : Math.round(legKm(rt)*10)/10,
           i===0 ? claimVehicleShort(t.vehicle) : "", i===0 ? (isFareTrip(t) ? "ค่าโดยสาร" : tripRate(t)) : "",
-          isFareTrip(t) ? legFare(rt) : (i===0 ? tripBaht(t) : ""), i===0 ? (t.note||"") : ""
+          isFareTrip(t) ? legFare(rt) : (i===0 ? tripTravelBaht(t) : ""), i===0 ? (t.note||"") : ""
         ]);
+      });
+      tripTolls(t).forEach(function(x){
+        detAoa.push(["","","","", "ค่าทางด่วน", x.name||"", "", "", "", legFare(x), ""]);
       });
     });
     var wsDet = XLSX.utils.aoa_to_sheet(detAoa);

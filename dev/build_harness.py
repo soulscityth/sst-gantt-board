@@ -30,6 +30,7 @@ hook = '''window.__dbg = {
   gcalForm: gcalForm, openCalendarExport: openCalendarExport, gcalEventBody: gcalEventBody, gcal: function(){ return gcal; },
   buildIcs: buildIcs, loadGcal: loadGcal, board: board, applyAutoStatuses: applyAutoStatuses,
   applyRestore: applyRestore, downloadBackup: downloadBackup, hoursTotal: hoursTotal, allHourEntries: allHourEntries,
+  schedCheck: schedCheck, schedErrors: schedErrors, schedPlanChange: schedPlanChange, schedApplyChange: schedApplyChange, schedCell: schedCell, schedPut: schedPut, schedOf: schedOf, schedFillGantt: schedFillGantt, schedFillBlank: schedFillBlank, schedAccess: function(){ return schedAccess; }, holidayName: holidayName,
   resetForReboot: function(){ state = null; remoteRecs = {}; pendingWrites = {}; tripsLoaded = {}; tripsIndex = {}; archiveLoaded = false; listenersOn = false; }
 };
 '''

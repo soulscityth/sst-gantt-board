@@ -809,6 +809,14 @@ button.schc:hover{border:1px solid var(--accent)}
 .schlog li{padding:9px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 .schtimes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 #sc-rest,#sc-secrow,#sc-consrow,#sc-timerow{display:flex;flex-direction:column;gap:14px}
+.schdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.schdays>span{font-size:10px;font-weight:600;color:var(--muted)}
+.schday{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:46px;border:1px solid var(--border);border-radius:8px;font-size:10px;color:var(--text-2);cursor:pointer}
+.schday b{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:500;color:var(--text)}
+.schday input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.schday:has(input:checked){background:var(--accent-soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.schday:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.schday.no{opacity:.45;cursor:not-allowed}
 .schpat,.schhols{display:flex;flex-direction:column;gap:7px}
 .schpatrow{display:grid;grid-template-columns:30px 1.6fr repeat(4,1fr);gap:6px;align-items:center}
 .schpatrow.off input{visibility:hidden}
@@ -4520,6 +4528,7 @@ function openSchedDraft(code, ds){
     '<div id="sc-secrow">'+schedProjectField(c.sec)+'</div>'+schedNoteField(c.note)+
     '<span class="scherr" id="sc-err" role="alert"></span>',
     (schedCell(code, ds) ? '<button class="btn danger" id="sc-clear">'+esc(sx("ล้างช่องนี้","Clear"))+'</button>' : '')+
+    (schedCell(code, ds) && schedCell(code, ds).t !== "h" ? '<button class="btn" id="sc-copy">'+esc(sx("คัดลอกไปวันอื่น","Copy to other days"))+'</button>' : '')+
     '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(tr("save_btn"))+'</button>');
   var t = document.getElementById("sc-t"), hw = document.getElementById("sc-hw");
   function show(id, on){ document.getElementById(id).style.display = on ? "" : "none"; }
@@ -4529,6 +4538,13 @@ function openSchedDraft(code, ds){
   }
   t.onchange = sync; hw.onchange = sync; sync();
   document.getElementById("m-cancel").onclick = closeModal;
+  /* what gets copied is the stored day, so unsaved edits are not passed over silently */
+  function form(){ return ["sc-t","sc-s","sc-e","sc-bs","sc-be","sc-sec","sc-note"].map(function(id){ return document.getElementById(id).value; }).join("|"); }
+  var cp = document.getElementById("sc-copy"), opened = form();
+  if(cp) cp.onclick = function(){
+    if(form() !== opened) return schedShowErr(sx("มีการแก้ที่ยังไม่บันทึก กดบันทึกก่อน แล้วค่อยคัดลอก","You have unsaved edits. Save first, then copy"));
+    openSchedCopyDays(code, ds);
+  };
   var clr = document.getElementById("sc-clear");
   if(clr) clr.onclick = function(){ if(schedPublished(mk)) return closeModal(); schedPut(code, ds, null); closeModal(); schedSave(); };
   document.getElementById("m-ok").onclick = function(){
@@ -4553,6 +4569,51 @@ function openSchedDraft(code, ds){
       schedPut(code, x, Object.assign({}, cell));
     });
     closeModal(); schedSave();
+  };
+}
+/* One day of one person's draft onto other days of the same month. Public
+   holidays are not offered (work there needs its own consent), nor is a day
+   the person has already agreed to work. Consent itself is never copied. */
+function schedCopyDayOk(code, ds, x){
+  var b = schedCell(code, x);
+  return x !== ds && !holidayName(x) && !(b && b.consent);
+}
+function openSchedCopyDays(code, ds){
+  var mk = ds.slice(0,7), dates = schedDates(mk), src = schedCell(code, ds);
+  if(!src || src.t === "h") return;
+  var cell = {t:src.t};
+  if(src.t === "w") ["s","e","bs","be","sec"].forEach(function(k){ if(src[k]) cell[k] = src[k]; });
+  if(src.note) cell.note = src.note;
+  var lead = (parse(dates[0]).getUTCDay() + 6) % 7;
+  modal(member(code).name+" · "+sx("คัดลอกไปวันอื่น","Copy to other days"),
+    '<p style="margin:0">'+esc(schedDateLabel(ds)+": "+schedCellText(cell))+'</p>'+
+    [cell.sec ? projectLabel(cell.sec) : "", cell.note].filter(Boolean).map(function(x){ return '<p style="margin:0" class="hint">'+esc(x)+'</p>'; }).join("")+
+    '<div class="schdays" id="sd-days" role="group" aria-label="'+esc(sx("เลือกวันปลายทาง","Choose the days"))+'">'+
+      schedWeek(ds).map(function(x){ return '<span aria-hidden="true">'+esc(schedDow(x))+'</span>'; }).join("")+
+      dates.map(function(x, i){
+        var ok = schedCopyDayOk(code, ds, x), lbl = schedDateLabel(x)+" "+(holidayName(x) || schedCellText(schedCell(code, x)));
+        return '<label class="schday'+(ok ? "" : " no")+'" title="'+esc(lbl)+'"'+(i ? "" : ' style="grid-column-start:'+(lead+1)+'"')+'>'+
+          '<input type="checkbox" value="'+x+'" aria-label="'+esc(lbl)+'"'+(ok ? "" : " disabled")+'><b>'+(+x.slice(8))+'</b>'+schedCellHtml(schedCell(code, x)).replace(/<(\/?)b>/g, "<$1span>")+'</label>'; }).join("")+'</div>'+
+    '<p style="margin:0" id="sd-sum" role="status"></p>'+
+    '<span class="hint">'+esc(sx("วันหยุดประเพณีและวันที่ยินยอมทำงานไว้แล้วเลือกไม่ได้","Public holidays and days already agreed to can't be chosen"))+'</span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("คัดลอก","Copy"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  function picked(){ return [].slice.call(document.querySelectorAll("#sd-days input:checked")).map(function(x){ return x.value; }); }
+  function sync(){
+    var p = picked(), set = p.filter(function(x){ return schedCell(code, x); }).length;
+    el("sd-sum").textContent = !p.length ? sx("ยังไม่ได้เลือกวัน","No day chosen yet")
+      : sx("เลือก "+p.length+" วัน",p.length+" day(s) chosen")+(set ? sx(" · เขียนทับวันที่ตั้งไว้แล้ว "+set+" วัน"," · replaces "+set+" day(s) already set") : "");
+    el("m-ok").disabled = !p.length;
+  }
+  el("sd-days").onchange = sync; sync();
+  el("m-cancel").onclick = closeModal;
+  el("m-ok").onclick = function(){
+    if(!schedCanEdit() || schedPublished(mk)){ closeModal(); render(); return; }      /* published by a teammate meanwhile */
+    var p = picked().filter(function(x){ return schedCopyDayOk(code, ds, x); });
+    p.forEach(function(x){ schedPut(code, x, Object.assign({}, cell)); });
+    closeModal();
+    schedToast(sx("คัดลอกแล้ว "+p.length+" วัน","Copied to "+p.length+" day(s)"));
+    schedSave();
   };
 }
 function openSchedPattern(code, mk){

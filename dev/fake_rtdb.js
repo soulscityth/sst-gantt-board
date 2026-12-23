@@ -79,6 +79,17 @@
     return changes;
   }
 
+  /* window.__rules = the rule set (with rules_sim.js loaded) makes writes obey it */
+  function denied(writes){
+    if(!window.__rules) return false;
+    var before = deepClone(root);
+    Object.keys(writes).forEach(function(p){ setAt(p, writes[p]); });
+    var after = root; root = before;
+    var bad = window.rulesCanWrite(window.__rules, before, after, Object.keys(writes), {token:{email:window.__testUser.email, email_verified:true}}, Date.now() + info[".info/serverTimeOffset"]);
+    if(bad.length) window.__denied = (window.__denied||[]).concat(bad);
+    return bad.length > 0;
+  }
+
   function ref(path){
     path = segs(path).join("/");
     if(path in info) return {on: function(ev, cb){ infoCbs.push([path, cb]); cb(snap(path, info[path])); }};
@@ -100,6 +111,7 @@
       update: function(obj){
         var writes = {};
         Object.keys(obj).forEach(function(k){ writes[(path ? path+"/" : "") + segs(k).join("/")] = obj[k]; });
+        if(denied(writes)) return Promise.reject(new Error("PERMISSION_DENIED: Permission denied"));
         log.push(deepClone(writes));
         applyWrites(writes, true);                       /* local events, synchronously */
         return Promise.resolve().then(function(){});               /* ack after the local events */

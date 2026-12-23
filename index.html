@@ -1783,6 +1783,7 @@ function flattenState(st){
   /* "y2027", not "2027": an all-digit key risks coming back as an array */
   (st.holidays||[]).forEach(function(x){ recs[recPath("holidays", "y"+x.year)] = copyOmit(x, []); });
   (st.attendance||[]).forEach(function(x){ recs[recPath("attendance", x.id)] = copyOmit(x, []); });
+  (st.acts||[]).forEach(function(x){ recs[recPath("acts", x.id)] = copyOmit(x, []); });
   (st.requests||[]).forEach(function(x){ recs[recPath("requests", x.id)] = copyOmit(x, []); });
   return recs;
 }
@@ -1790,11 +1791,11 @@ function flattenState(st){
 /* ---- flat records -> nested state ---- */
 function byOrder(a, b){ return ((a.order||0) - (b.order||0)); }
 function assembleState(recs){
-  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], requests:[], goals2027:{}};
+  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], goals2027:{}};
   var meta = recs[recPath("meta")] || {};
   st.activeBoard = meta.activeBoard || ""; st.dayW = meta.dayW || 24; st.migrations = meta.migrations || {};
   st.goals2027 = recs[recPath("goals")] || {};
-  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], requests:[]};
+  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[]};
   Object.keys(recs).forEach(function(p){
     var parts = stripRoot(p).split("/");
     var v = recs[p];
@@ -1823,6 +1824,7 @@ function assembleState(recs){
   st.schedules = groups.schedules;
   st.holidays = groups.holidays;
   st.attendance = groups.attendance;
+  st.acts = groups.acts;
   st.requests = groups.requests;
   return normalizeState(st);
 }
@@ -1943,7 +1945,7 @@ function subscribeRealtime(){
   listenSingle("meta"); listenSingle("goals");
   ["team","boards","sections","tasks","hours","customers","staff","trips_months"].forEach(listenCollection);
   if(schedAccess === "ok") ["schedules","holidays"].forEach(listenCollection);
-  if(tsAccess === "ok") ["attendance","requests"].forEach(listenCollection);
+  if(tsAccess === "ok") ["attendance","acts","requests"].forEach(listenCollection);
   watchServerClock();
   Object.keys(tripsLoaded).forEach(function(mk){ listenCollection("trips/"+mk); });
   if(archiveLoaded){ listenCollection("archive/tasks"); listenCollection("archive/hours"); }
@@ -2130,7 +2132,7 @@ function patchState(path, obj){
     if(obj) upsertRecord(state.schedules, "month", obj, []); else removeRecord(state.schedules, "month", id);
     normalizeState(state);
   }
-  else if(coll === "attendance" || coll === "requests"){
+  else if(coll === "attendance" || coll === "acts" || coll === "requests"){
     if(obj) upsertRecord(state[coll], "id", obj, []); else removeRecord(state[coll], "id", id);
   }
   else if(coll === "holidays"){
@@ -2287,6 +2289,7 @@ function normalizeState(s){
   });
   s.holidays = s.holidays || [];
   s.attendance = s.attendance || [];
+  s.acts = s.acts || [];
   s.requests = s.requests || [];
   s.holidays.forEach(function(x){ if(!x.days || typeof x.days !== "object") x.days = {}; });
   /* named goals2027 historically — now tracks 2026, kept the key so live data isn't migrated */
@@ -3918,14 +3921,15 @@ async function applyRestore(b){
   if(fbDb){ await ensureArchive(); await ensureAllTripMonths(); }
   /* run the same normalisation a fresh load gets, so an older backup picks
      up every migration (trip routes, hour lists, escaped ledger keys) */
-  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, requests:state.requests};
+  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests};
   state = normalizeState(JSON.parse(JSON.stringify(b.board_state)));
   /* a backup from before schedules existed (or one that can't be written
      here) says nothing about them: keep the current ones, log included */
   if(!b.board_state.schedules || schedAccess !== "ok") state.schedules = keepSched.schedules;
   if(!b.board_state.holidays || schedAccess !== "ok") state.holidays = keepSched.holidays;
-  if(!b.board_state.attendance || tsAccess !== "ok") state.attendance = keepSched.attendance;
-  if(!b.board_state.requests || tsAccess !== "ok") state.requests = keepSched.requests;
+  /* punches and requests are evidence: a backup carries a copy of them, but
+     restoring one never rewrites what is on record */
+  ["attendance","acts","requests"].forEach(function(k){ state[k] = keepSched[k]; });
   if(b.gcal_sync && typeof b.gcal_sync === "object"){
     Object.keys(gcal).forEach(function(k){ delete gcal[k]; });
     Object.assign(gcal, JSON.parse(JSON.stringify(b.gcal_sync)));
@@ -4000,7 +4004,7 @@ async function loadSchedules(){
   /* two groups, so rules that cover only the schedule still open it */
   var got = await Promise.all([
     schedAccess === "ok" ? "ok" : loadSchedGroup(["schedules", "holidays"]),
-    tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "requests"])
+    tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "acts", "requests"])
   ]);
   schedAccess = got[0]; tsAccess = got[1];
 }
@@ -4018,7 +4022,7 @@ async function loadSchedGroup(cols){
   if(listenersOn) cols.forEach(listenCollection);
   return "ok";
 }
-function isSchedPath(p){ return /^(schedules|holidays|attendance|requests)\//.test(stripRoot(p)); }
+function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests)\//.test(stripRoot(p)); }
 function schedCanEdit(){ return schedAccess === "ok" && isManager() && !readOnly; }
 function schedSave(){
   clearTimeout(saveTimer);
@@ -4821,7 +4825,8 @@ function schedPrint(mk){
 /* ============ clocking in, requests, leave (timesheet phase 2) ============
    v2/attendance/{CODE}_{YYYY-MM-DD} = {id, code, date, in, out (server ms),
      breaks:[{s,e}] when the break differed from the schedule,
-     acts:{id:{t,at,mode}} on camp / travel days, reason, noWork, ackBy, ackAt, orig}
+     reason, noWork, ackBy, ackAt, fixedBy, orig}
+   v2/acts/{id} = {id, code, date, t, at, mode}, camp / travel days, append only
    v2/requests/{id} = {id, type, code, date, dateTo, from, to, reason, detail,
      status, approver, createdBy, createdAt, decidedBy, decidedAt, ...}
 
@@ -4871,7 +4876,7 @@ async function tsWrite(updates){
   var full = {};
   Object.keys(updates).forEach(function(k){ full[recPath(k)] = updates[k]; });
   try{ await fbDb.ref().update(full); return true; }
-  catch(e){ schedToast(sx("บันทึกไม่สำเร็จ — ตรวจสิทธิ์ v2/attendance และ v2/requests ใน Firebase Rules","Not saved — check v2/attendance and v2/requests in the Firebase Rules")); return false; }
+  catch(e){ schedToast(sx("บันทึกไม่สำเร็จ — ตรวจสิทธิ์ใน Firebase Rules","Not saved — check the Firebase Rules")); return false; }
 }
 
 /* ---- interval arithmetic, in minutes ---- */
@@ -4915,7 +4920,7 @@ function tsWorkReqs(code, ds, statuses){
 function tsBreaks(a, c, ds){
   if(Array.isArray(a.breaks) && a.breaks.length) return {how:"manual", ivs:a.breaks.map(function(b){ return hmIv(b.s, b.e); }).filter(Boolean)};
   if(a.breakNone) return {how:"manual", ivs:[]};
-  var acts = tsActs(a);
+  var acts = tsActs(a.code, ds);
   if(acts.length){
     var ivs = [];
     acts.forEach(function(x, i){ if(x.t === "break"){ var end = acts[i+1] ? acts[i+1].at : a.out; if(end) ivs.push([tsMin(x.at, ds), tsMin(end, ds)]); } });
@@ -4924,7 +4929,7 @@ function tsBreaks(a, c, ds){
   var b = schedHasTime(c) ? hmIv(c.bs, c.be) : null;
   return {how:"auto", ivs:b ? [b] : []};
 }
-function tsActs(a){ return Object.keys(a.acts||{}).map(function(k){ return a.acts[k]; }).sort(function(x, y){ return x.at - y.at; }); }
+function tsActs(code, ds){ return state.acts.filter(function(x){ return x.code === code && x.date === ds; }).sort(function(x, y){ return x.at - y.at; }); }
 /* Actual time and billable time side by side. Billable = actual time inside
    the schedule, plus approved time outside it. A request made in advance
    covers a window, so only what was really worked in it counts; one filed
@@ -5162,7 +5167,6 @@ async function decideRequest(id, ok, note){
     var a = attOf(r.code, r.date), iv = hmIv(r.from, r.to), rec = {id:r.code+"_"+r.date, code:r.code, date:r.date, in:tsMs(iv[0], r.date), out:tsMs(iv[1], r.date), fixedBy:id, reason:r.reason};
     if(a){
       rec.orig = a.orig || JSON.parse(JSON.stringify({in:a.in||0, out:a.out||0, breaks:a.breaks||[]}));
-      if(a.acts) rec.acts = a.acts;
       if(!r.breaks && a.breaks) rec.breaks = a.breaks;
       if(!r.breaks && a.breakNone) rec.breakNone = true;
     }
@@ -5201,9 +5205,9 @@ async function punchOut(){
 function punchAct(t, mode){
   var me = currentMember(), a = me && tsOpen(me.code);
   if(!a) return Promise.resolve(false);
-  var up = {}, id = uid("a"), x = {t:t, at:TS_NOW};
+  var up = {}, id = uid("ac"), x = {id:id, code:a.code, date:a.date, t:t, at:TS_NOW};
   if(mode) x.mode = mode;
-  up["attendance/"+a.code+"_"+a.date+"/acts/"+id] = x;
+  up["acts/"+id] = x;
   return tsWrite(up);
 }
 function actLabel(x){
@@ -5259,7 +5263,7 @@ function clockView(){
   html += '<section class="tscard center">'+body+'</section>';
 
   if(open){
-    var acts = tsActs(a);
+    var acts = tsActs(me.code, ds);
     html += '<details class="tscard" id="ts-camp"'+(acts.length || view.tsCamp ? " open" : "")+'><summary>'+esc(sx("วันค่าย / วันเดินทาง: บันทึกกิจกรรม","Camp / travel day: log activities"))+'</summary><div class="tsacts">'+
       [["work",""],["break",""],["night",""],["travel","pass"],["travel","drive"],["travel","care"]].map(function(p){ return '<button class="btn sm" data-act="'+p[0]+'" data-mode="'+p[1]+'">'+esc(actLabel({t:p[0], mode:p[1]}))+'</button>'; }).join("")+'</div>'+
       '<span class="hint">'+esc(sx("กดเมื่อเปลี่ยนกิจกรรม · เมื่อใช้ปุ่มเหล่านี้ ระบบหักเฉพาะช่วงที่กดพัก · กติกาเวรกลางคืนและการเดินทางจะคิดเมื่อระบบค่ายพร้อม","Press when the activity changes. Only the breaks you log are taken off. Night duty and travel rules apply once the camp module is ready"))+'</span></details>';
@@ -5296,7 +5300,7 @@ function dayDetail(code, ds, mine){
   html += '<section class="tscard"><b>'+esc(sx("ช่วงเวลาของวัน","The day"))+'</b>'+
     tsRow(esc(sx("เวลาจริง","Actual")), '<span class="tsmono">'+esc(tsHM(x.i)+"–"+tsHM(x.o)+" · "+tsDur(x.actual))+'</span>')+
     x.brk.ivs.map(function(b){ return tsRow(esc(sx("พัก","Break")+(x.brk.how === "auto" ? sx(" (ตามตาราง อัตโนมัติ)"," (from the schedule)") : sx(" (บันทึกเอง)"," (entered)"))), '<span class="tsmono">'+esc(tsHM(b[0])+"–"+tsHM(b[1]))+'</span>'); }).join("")+
-    tsActs(a).map(function(t){ return tsRow(esc(actLabel(t)), '<span class="tsmono">'+esc(tsHM(tsMin(t.at, ds)))+'</span>'); }).join("")+
+    tsActs(code, ds).map(function(t){ return tsRow(esc(actLabel(t)), '<span class="tsmono">'+esc(tsHM(tsMin(t.at, ds)))+'</span>'); }).join("")+
     (x.early ? tsRow(esc(sx("มาก่อนเวลา","Before the start")), esc(tsDur(x.early))+(mine && !tsWorkReqs(code, ds, ["pending","approved"]).some(function(r){ return r.type === "early"; }) ? ' <button class="tslink" data-early="'+ds+'">'+esc(sx("ขออนุมัติย้อนหลัง","request approval"))+'</button>' : ''), "dim") : "")+
     (x.late ? tsRow(esc(sx("สาย","Late")), esc(tsDur(x.late))) : "")+(x.left ? tsRow(esc(sx("ออกก่อนเวลา","Left early")), esc(tsDur(x.left))) : "")+
     (x.pending ? tsRow(esc(sx("นอกตาราง รออนุมัติ","Outside schedule, awaiting approval")), esc(tsDur(x.pending))) : "")+
@@ -5304,7 +5308,7 @@ function dayDetail(code, ds, mine){
     (a.reason ? tsRow(esc(sx("เหตุผล","Reason")), esc(a.reason)) : "")+
     (a.ackBy ? '<span class="hint">'+esc(sx("รับทราบโดย ","Seen by ")+member(a.ackBy).name)+'</span>' : "")+
     (a.orig ? '<span class="hint">'+esc(sx("แก้เวลาโดยคำขอที่อนุมัติ · เดิม ","Corrected by an approved request, was ")+(a.orig.in ? tsHM(tsMin(a.orig.in, ds)) : "—")+"–"+(a.orig.out ? tsHM(tsMin(a.orig.out, ds)) : "—"))+'</span>' : "")+
-    (mine ? '<div class="tsbtns">'+(ds === tsToday() && !tsActs(a).length ? '<button class="btn sm" data-brk="'+ds+'">'+esc(sx("พักไม่ตรงตาราง?","Different break?"))+'</button>' : '')+'<button class="btn sm" data-fix="'+ds+'">'+esc(sx("ขอแก้เวลา","Request a correction"))+'</button></div>' : '')+'</section>';
+    (mine ? '<div class="tsbtns">'+(ds === tsToday() && !tsActs(code, ds).length ? '<button class="btn sm" data-brk="'+ds+'">'+esc(sx("พักไม่ตรงตาราง?","Different break?"))+'</button>' : '')+'<button class="btn sm" data-fix="'+ds+'">'+esc(sx("ขอแก้เวลา","Request a correction"))+'</button></div>' : '')+'</section>';
   return html;
 }
 function mineView(){
@@ -5451,6 +5455,7 @@ function openBreaks(ds){
       var b = {s:r.querySelector("[data-bs]").value, e:r.querySelector("[data-be]").value}, v = hmIv(b.s, b.e);
       if(!v || v[0] < x.i || v[1] > x.o) bad = true; else list.push(b);
     });
+    if(list.length > 4) return schedShowErr(sx("บันทึกได้ไม่เกิน 4 ช่วงพัก","At most 4 breaks"));
     if(bad) return schedShowErr(sx("เวลาพักต้องครบและอยู่ระหว่างเวลาเข้า–ออกงาน","Breaks must be complete and inside your clocked time"));
     var up = {}, p = "attendance/"+me.code+"_"+ds+"/";
     up[p+"breaks"] = list.length ? list : null; up[p+"breakNone"] = list.length ? null : true;
@@ -7105,6 +7110,10 @@ function openTeam(){
       var n = document.querySelector('[data-tn="'+i+'"]').value.trim();
       var k = document.querySelector('[data-tk="'+i+'"]').value;
       var em = document.querySelector('[data-te="'+i+'"]').value.trim();
+      if(c && c !== m.code && state.attendance.concat(state.requests).some(function(x){ return x.code === m.code; })){
+        schedToast(sx("เปลี่ยนรหัสของ "+m.name+" ไม่ได้ เพราะมีประวัติลงเวลาหรือคำขอแล้ว", "The code for "+m.name+" cannot change: it already has time records or requests"));
+        c = m.code;
+      }
       if(c && c !== m.code){
         var old = m.code;
         state.boards.forEach(function(b){ b.sections.forEach(function(s){ s.tasks.forEach(function(t){
@@ -7115,8 +7124,6 @@ function openTeam(){
           if(x.publishedBy === old) x.publishedBy = c;
           Object.keys(x.log).forEach(function(k){ var l = x.log[k]; if(l.code === old) l.code = c; if(l.by === old) l.by = c; });
         });
-        state.attendance.forEach(function(x){ if(x.code === old){ x.code = c; x.id = c+"_"+x.date; } if(x.ackBy === old) x.ackBy = c; });
-        state.requests.forEach(function(x){ ["code","approver","createdBy","decidedBy"].forEach(function(f){ if(x[f] === old) x[f] = c; }); });
         state.team.forEach(function(x){ if(x.approver === old) x.approver = c; });
         m.code = c;
       }

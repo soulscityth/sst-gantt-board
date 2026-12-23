@@ -809,9 +809,19 @@ button.schc:hover{border:1px solid var(--accent)}
 .schlog li{padding:9px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 .schtimes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 #sc-rest,#sc-secrow,#sc-consrow,#sc-timerow{display:flex;flex-direction:column;gap:14px}
+.schdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.schdays>span{font-size:10px;font-weight:600;color:var(--muted)}
+.schday{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:46px;border:1px solid var(--border);border-radius:8px;font-size:10px;color:var(--text-2);cursor:pointer}
+.schday b{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:500;color:var(--text)}
+.schday input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.schday:has(input:checked){background:var(--accent-soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.schday:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.schday.no{opacity:.45;cursor:not-allowed}
+.schtimes .chk{grid-column:1 / -1}
+.schtimes:has([data-nb]:checked) .brk{display:none}
 .schpat,.schhols{display:flex;flex-direction:column;gap:7px}
 .schpatrow{display:grid;grid-template-columns:30px 1.6fr repeat(4,1fr);gap:6px;align-items:center}
-.schpatrow.off input{visibility:hidden}
+.schpatrow.off input,.schpatrow.nobrk [data-f="bs"],.schpatrow.nobrk [data-f="be"]{visibility:hidden}
 .schholrow{display:grid;grid-template-columns:140px 1fr 28px;gap:6px;align-items:center}
 .schpatrow input,.schpatrow select,.schholrow input{background:var(--surface-2);border:1px solid var(--border);border-radius:7px;padding:5px 6px;min-width:0;width:100%}
 .schtoast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:60;max-width:min(560px,92vw);background:var(--text);color:var(--surface);border-radius:10px;padding:10px 16px;font-size:12.5px;box-shadow:var(--shadow)}
@@ -828,7 +838,7 @@ button.schc:hover{border:1px solid var(--accent)}
   .schpatrow{grid-template-columns:30px 1fr 1fr}
   .schpatrow select{grid-column:2 / -1}
   .schpatrow [data-f="s"],.schpatrow [data-f="bs"]{grid-column:2}
-  .schpatrow.off input{display:none}
+  .schpatrow.off input,.schpatrow.nobrk [data-f="bs"],.schpatrow.nobrk [data-f="be"]{display:none}
   .schholrow{grid-template-columns:1fr 32px} .schholrow [data-hn]{grid-row:2;grid-column:1}
   .schc{min-width:46px;height:46px}
 }
@@ -3976,6 +3986,7 @@ async function applyRestore(b){
    array. */
 var SCHED_START = "2027-01-01";            /* contracts start; nothing before this is checked */
 var SCHED_DAY_MAX = 480, SCHED_WEEK_MAX = 2880, SCHED_RUN_MAX = 6;   /* minutes, minutes, days */
+var SCHED_NOBREAK_MAX = 300;              /* minutes worked in a row before a break is owed */
 var SCHED_NOTICE_DAYS = 7;
 var SCHED_DEFAULT = {s:"09:00", e:"18:00", bs:"12:00", be:"13:00"};
 /* "loading" until the first read; "ok" | "denied" | "error" after it. Nothing
@@ -4125,7 +4136,9 @@ function schedTimeError(c){
   var s = hmMin(c.s), e = hmMin(c.e), bs = hmMin(c.bs), be = hmMin(c.be);
   if(s == null || e == null) return sx("ต้องมีเวลาเริ่มและเวลาเลิก", "needs a start and an end time");
   if(e <= s) return sx("เวลาเลิกต้องอยู่หลังเวลาเริ่ม", "must end after it starts");
-  if(bs == null || be == null) return sx("ต้องระบุเวลาพัก", "needs a break time");
+  /* a short day may have no break at all: no bs and no be */
+  if(!c.bs && !c.be) return e - s > SCHED_NOBREAK_MAX ? sx("ทำงานเกิน 5 ชม.ติดต่อกัน ต้องมีเวลาพัก", "more than 5 h in a row needs a break") : "";
+  if(bs == null || be == null) return sx("ต้องระบุเวลาพักให้ครบ", "needs both break times");
   if(be <= bs || bs <= s || be >= e) return sx("เวลาพักต้องอยู่ระหว่างเวลาทำงาน", "break must fall inside the working time");
   if(schedMins(c) > SCHED_DAY_MAX) return sx("เกิน 8 ชม./วัน (", "over 8 h/day (") + schedH(schedMins(c)) + ")";
   return "";
@@ -4144,7 +4157,7 @@ function schedTypeLabel(t){
 }
 function schedCellText(c){
   if(!c) return sx("ยังไม่ตั้งค่า","not set");
-  var time = schedHasTime(c) ? c.s + "–" + c.e + " " + sx("พัก","break") + " " + c.bs + "–" + c.be : "";
+  var time = schedHasTime(c) ? c.s + "–" + c.e + " " + (c.bs ? sx("พัก","break") + " " + c.bs + "–" + c.be : sx("ไม่มีพัก","no break")) : "";
   if(c.t === "w") return time;
   return schedTypeLabel(c.t) + (time ? " (" + sx("ทำงาน","working") + " " + time + ")" : "");
 }
@@ -4350,6 +4363,7 @@ function schedPlanChange(req){
   function key(ds){ return req.code+"|"+ds; }
   function work(t, base){
     var c = Object.assign({}, base || {}, {t:t}, req.time);
+    if(!c.bs && !c.be){ delete c.bs; delete c.be; }
     if(req.sec !== undefined){ if(req.sec) c.sec = req.sec; else delete c.sec; }
     if(req.note !== undefined){ if(req.note) c.note = req.note; else delete c.note; }
     return c;
@@ -4557,13 +4571,16 @@ function confirmPublish(mk){
 
 /* ---- dialogs ---- */
 function schedTimeFields(pre, c){
+  var nb = schedHasTime(c) && !c.bs;
   c = schedHasTime(c) ? c : SCHED_DEFAULT;
-  function f(k, l){ return '<div class="field"><label for="'+pre+k+'">'+esc(l)+'</label><input type="time" id="'+pre+k+'" value="'+esc(c[k]||"")+'"></div>'; }
-  return '<div class="schtimes" id="'+pre+'times">'+f("s", sx("เริ่ม","Start"))+f("e", sx("เลิก","End"))+f("bs", sx("พักตั้งแต่","Break from"))+f("be", sx("ถึง","to"))+'</div>';
+  function f(k, l, cls){ return '<div class="field'+(cls||"")+'"><label for="'+pre+k+'">'+esc(l)+'</label><input type="time" id="'+pre+k+'" value="'+esc(c[k]||SCHED_DEFAULT[k])+'"></div>'; }
+  return '<div class="schtimes" id="'+pre+'times">'+f("s", sx("เริ่ม","Start"))+f("e", sx("เลิก","End"))+f("bs", sx("พักตั้งแต่","Break from"), " brk")+f("be", sx("ถึง","to"), " brk")+
+    '<label class="chk"><input type="checkbox" data-nb id="'+pre+'nb"'+(nb?" checked":"")+'><span>'+esc(sx("ไม่มีเวลาพัก (ทำงานไม่เกิน 5 ชม.)","No break (5 hours of work at most)"))+'</span></label></div>';
 }
+/* a day without a break has neither bs nor be */
 function schedReadTimes(pre){
-  var o = {};
-  ["s","e","bs","be"].forEach(function(k){ o[k] = document.getElementById(pre+k).value; });
+  var o = {}, nb = document.getElementById(pre+"nb").checked;
+  ["s","e","bs","be"].forEach(function(k){ o[k] = nb && k.charAt(0) === "b" ? "" : document.getElementById(pre+k).value; });
   return o;
 }
 function schedProjectField(cur){
@@ -4599,6 +4616,7 @@ function openSchedDraft(code, ds){
     '<div id="sc-secrow">'+schedProjectField(c.sec)+'</div>'+schedNoteField(c.note)+
     '<span class="scherr" id="sc-err" role="alert"></span>',
     (schedCell(code, ds) ? '<button class="btn danger" id="sc-clear">'+esc(sx("ล้างช่องนี้","Clear"))+'</button>' : '')+
+    (schedCell(code, ds) && schedCell(code, ds).t !== "h" ? '<button class="btn" id="sc-copy">'+esc(sx("คัดลอกไปวันอื่น","Copy to other days"))+'</button>' : '')+
     '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(tr("save_btn"))+'</button>');
   var t = document.getElementById("sc-t"), hw = document.getElementById("sc-hw");
   function show(id, on){ document.getElementById(id).style.display = on ? "" : "none"; }
@@ -4608,6 +4626,13 @@ function openSchedDraft(code, ds){
   }
   t.onchange = sync; hw.onchange = sync; sync();
   document.getElementById("m-cancel").onclick = closeModal;
+  /* what gets copied is the stored day, so unsaved edits are not passed over silently */
+  function form(){ return ["sc-t","sc-s","sc-e","sc-bs","sc-be","sc-sec","sc-note"].map(function(id){ return document.getElementById(id).value; }).concat(document.getElementById("sc-nb").checked).join("|"); }
+  var cp = document.getElementById("sc-copy"), opened = form();
+  if(cp) cp.onclick = function(){
+    if(form() !== opened) return schedShowErr(sx("มีการแก้ที่ยังไม่บันทึก กดบันทึกก่อน แล้วค่อยคัดลอก","You have unsaved edits. Save first, then copy"));
+    openSchedCopyDays(code, ds);
+  };
   var clr = document.getElementById("sc-clear");
   if(clr) clr.onclick = function(){ if(schedPublished(mk)) return closeModal(); schedPut(code, ds, null); closeModal(); schedSave(); };
   document.getElementById("m-ok").onclick = function(){
@@ -4615,6 +4640,8 @@ function openSchedDraft(code, ds){
     var cell = {t:t.value}, onHol = cell.t === "h" && hw.checked;
     if(cell.t === "w" || onHol){
       Object.assign(cell, schedReadTimes("sc-"));
+      if(!cell.bs && !cell.be && document.getElementById("sc-nb").checked){ delete cell.bs; delete cell.be; }
+      else if(!cell.bs || !cell.be) return schedShowErr(sx("ต้องระบุเวลาพัก หรือติ๊ก “ไม่มีเวลาพัก”","Enter the break, or tick “No break”"));
       var e = schedTimeError(cell);
       if(e) return schedShowErr(e);
       if(document.getElementById("sc-sec").value) cell.sec = document.getElementById("sc-sec").value;
@@ -4634,13 +4661,58 @@ function openSchedDraft(code, ds){
     closeModal(); schedSave();
   };
 }
+/* One day of one person's draft onto other days of the same month. Public
+   holidays are not offered (work there needs its own consent), nor is a day
+   the person has already agreed to work. Consent itself is never copied. */
+function schedCopyDayOk(code, ds, x){
+  var b = schedCell(code, x);
+  return x !== ds && !holidayName(x) && !(b && b.consent);
+}
+function openSchedCopyDays(code, ds){
+  var mk = ds.slice(0,7), dates = schedDates(mk), src = schedCell(code, ds);
+  if(!src || src.t === "h") return;
+  var cell = {t:src.t};
+  if(src.t === "w") ["s","e","bs","be","sec"].forEach(function(k){ if(src[k]) cell[k] = src[k]; });
+  if(src.note) cell.note = src.note;
+  var lead = (parse(dates[0]).getUTCDay() + 6) % 7;
+  modal(member(code).name+" · "+sx("คัดลอกไปวันอื่น","Copy to other days"),
+    '<p style="margin:0">'+esc(schedDateLabel(ds)+": "+schedCellText(cell))+'</p>'+
+    [cell.sec ? projectLabel(cell.sec) : "", cell.note].filter(Boolean).map(function(x){ return '<p style="margin:0" class="hint">'+esc(x)+'</p>'; }).join("")+
+    '<div class="schdays" id="sd-days" role="group" aria-label="'+esc(sx("เลือกวันปลายทาง","Choose the days"))+'">'+
+      schedWeek(ds).map(function(x){ return '<span aria-hidden="true">'+esc(schedDow(x))+'</span>'; }).join("")+
+      dates.map(function(x, i){
+        var ok = schedCopyDayOk(code, ds, x), lbl = schedDateLabel(x)+" "+(holidayName(x) || schedCellText(schedCell(code, x)));
+        return '<label class="schday'+(ok ? "" : " no")+'" title="'+esc(lbl)+'"'+(i ? "" : ' style="grid-column-start:'+(lead+1)+'"')+'>'+
+          '<input type="checkbox" value="'+x+'" aria-label="'+esc(lbl)+'"'+(ok ? "" : " disabled")+'><b>'+(+x.slice(8))+'</b>'+schedCellHtml(schedCell(code, x)).replace(/<(\/?)b>/g, "<$1span>")+'</label>'; }).join("")+'</div>'+
+    '<p style="margin:0" id="sd-sum" role="status"></p>'+
+    '<span class="hint">'+esc(sx("วันหยุดประเพณีและวันที่ยินยอมทำงานไว้แล้วเลือกไม่ได้","Public holidays and days already agreed to can't be chosen"))+'</span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("คัดลอก","Copy"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  function picked(){ return [].slice.call(document.querySelectorAll("#sd-days input:checked")).map(function(x){ return x.value; }); }
+  function sync(){
+    var p = picked(), set = p.filter(function(x){ return schedCell(code, x); }).length;
+    el("sd-sum").textContent = !p.length ? sx("ยังไม่ได้เลือกวัน","No day chosen yet")
+      : sx("เลือก "+p.length+" วัน",p.length+" day(s) chosen")+(set ? sx(" · เขียนทับวันที่ตั้งไว้แล้ว "+set+" วัน"," · replaces "+set+" day(s) already set") : "");
+    el("m-ok").disabled = !p.length;
+  }
+  el("sd-days").onchange = sync; sync();
+  el("m-cancel").onclick = closeModal;
+  el("m-ok").onclick = function(){
+    if(!schedCanEdit() || schedPublished(mk)){ closeModal(); render(); return; }      /* published by a teammate meanwhile */
+    var p = picked().filter(function(x){ return schedCopyDayOk(code, ds, x); });
+    p.forEach(function(x){ schedPut(code, x, Object.assign({}, cell)); });
+    closeModal();
+    schedToast(sx("คัดลอกแล้ว "+p.length+" วัน","Copied to "+p.length+" day(s)"));
+    schedSave();
+  };
+}
 function openSchedPattern(code, mk){
   var order = [1,2,3,4,5,6,0], base = parse("2027-01-03");       /* a Sunday */
   modal(member(code).name+" · "+sx("แบบรายสัปดาห์ ","Weekly pattern ")+schedMonthLabel(mk),
     '<div class="schpat">'+order.map(function(d){
       var t = d === 0 ? "o" : d === 6 ? "n" : "w", nm = schedDow(ymd(addDays(base, d)));
-      return '<div class="schpatrow" data-d="'+d+'"><b>'+esc(nm)+'</b><select data-f="t" aria-label="'+esc(nm)+'">'+["w","o","n"].map(function(x){
-        return '<option value="'+x+'"'+(x===t?" selected":"")+'>'+esc(schedTypeLabel(x))+'</option>'; }).join("")+'</select>'+
+      return '<div class="schpatrow" data-d="'+d+'"><b>'+esc(nm)+'</b><select data-f="t" aria-label="'+esc(nm)+'">'+["w","wn","o","n"].map(function(x){
+        return '<option value="'+x+'"'+(x===t?" selected":"")+'>'+esc(x === "wn" ? sx("วันทำงาน (ไม่มีพัก)","Working day (no break)") : schedTypeLabel(x))+'</option>'; }).join("")+'</select>'+
         [["s",sx("เริ่ม","Start")],["e",sx("เลิก","End")],["bs",sx("พักตั้งแต่","Break from")],["be",sx("พักถึง","Break to")]].map(function(f){
           return '<input type="time" data-f="'+f[0]+'" value="'+SCHED_DEFAULT[f[0]]+'" aria-label="'+esc(nm+" "+f[1])+'" title="'+esc(f[1])+'">'; }).join("")+'</div>'; }).join("")+'</div>'+
     '<label class="chk"><input type="checkbox" id="sp-over"><span>'+esc(sx("เขียนทับช่องที่ตั้งไว้แล้ว (ไม่รวมวันหยุดประเพณี)","Overwrite days already set (except public holidays)"))+'</span></label>'+
@@ -4650,7 +4722,7 @@ function openSchedPattern(code, mk){
   var rows = [].slice.call(document.querySelectorAll(".schpatrow"));
   rows.forEach(function(r){
     var t = r.querySelector('[data-f="t"]');
-    function sync(){ r.classList.toggle("off", t.value !== "w"); }
+    function sync(){ r.classList.toggle("off", t.value !== "w" && t.value !== "wn"); r.classList.toggle("nobrk", t.value === "wn"); }
     t.onchange = sync; sync();
   });
   document.getElementById("m-cancel").onclick = closeModal;
@@ -4658,10 +4730,11 @@ function openSchedPattern(code, mk){
     if(schedPublished(mk)){ closeModal(); render(); return; }
     var pat = {}, err = "";
     rows.forEach(function(r){
-      var c = {t:r.querySelector('[data-f="t"]').value};
+      var c = {t:r.querySelector('[data-f="t"]').value}, nb = c.t === "wn";
+      if(nb) c.t = "w";
       if(c.t === "w"){
-        ["s","e","bs","be"].forEach(function(k){ c[k] = r.querySelector('[data-f="'+k+'"]').value; });
-        var e = schedTimeError(c);
+        (nb ? ["s","e"] : ["s","e","bs","be"]).forEach(function(k){ c[k] = r.querySelector('[data-f="'+k+'"]').value; });
+        var e = !nb && (!c.bs || !c.be) ? sx("ต้องระบุเวลาพัก","needs a break time") : schedTimeError(c);
         if(e && !err) err = r.querySelector("b").textContent+" "+e;
       }
       pat[r.getAttribute("data-d")] = c;
@@ -4681,36 +4754,44 @@ function openSchedCopy(mk){
   if(!from.length){ schedToast(sx("ยังไม่มีใครมีตารางในเดือนนี้ให้คัดลอก","Nobody has a schedule this month to copy yet")); return; }
   function opts(list){ return list.map(function(m){ return '<option value="'+esc(m.code)+'">'+esc(m.name)+'</option>'; }).join(""); }
   modal(sx("คัดลอกตาราง ","Copy schedule ")+schedMonthLabel(mk),
-    '<div class="grid2"><div class="field"><label for="sy-from">'+esc(sx("จากตารางของ","From"))+'</label><select id="sy-from">'+opts(from)+'</select></div>'+
-    '<div class="field"><label for="sy-to">'+esc(sx("ไปให้","To"))+'</label><select id="sy-to"></select></div></div>'+
+    '<div class="field"><label for="sy-from">'+esc(sx("จากตารางของ","From"))+'</label><select id="sy-from">'+opts(from)+'</select></div>'+
+    '<div class="field" role="group" aria-labelledby="sy-tol"><label id="sy-tol">'+esc(sx("ไปให้ (เลือกได้หลายคน)","To (choose one or more)"))+'</label><div id="sy-to"></div></div>'+
     '<label class="chk"><input type="checkbox" id="sy-over"><span>'+esc(sx("เขียนทับช่องที่ผู้รับตั้งไว้แล้ว","Overwrite days the receiver already has"))+'</span></label>'+
     '<label class="chk"><input type="checkbox" id="sy-extra"><span>'+esc(sx("คัดลอกโปรเจกต์และหมายเหตุด้วย","Copy projects and notes too"))+'</span></label>'+
     '<p style="margin:0" id="sy-sum" role="status"></p>'+
     '<span class="hint">'+esc(sx("งานในวันหยุดไม่ถูกคัดลอก เพราะต้องขอความยินยอมเป็นรายคน","Work on days off is not copied: each person has to consent to it"))+'</span>',
     '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("คัดลอก","Copy"))+'</button>');
   function el(id){ return document.getElementById(id); }
-  function plan(){ return schedCopyPlan(el("sy-from").value, el("sy-to").value, mk, el("sy-over").checked, el("sy-extra").checked); }
+  function picked(){ return [].slice.call(document.querySelectorAll("#sy-to input:checked")).map(function(x){ return x.value; }); }
+  /* one plan per receiver: each keeps their own days and consents */
+  function plans(){ return picked().map(function(code){
+    var p = schedCopyPlan(el("sy-from").value, code, mk, el("sy-over").checked, el("sy-extra").checked);
+    return {code:code, ov:p.ov, n:Object.keys(p.ov).length, kept:p.kept}; }); }
   function sync(){
-    var p = plan(), n = Object.keys(p.ov).length;
-    el("sy-sum").textContent = sx("จะคัดลอก "+n+" วัน","Will copy "+n+" day(s)")+(p.kept ? sx(" · คงของเดิมไว้ "+p.kept+" วัน"," · "+p.kept+" day(s) left as they are") : "");
-    el("m-ok").disabled = !n;
+    var ps = plans();
+    el("sy-sum").innerHTML = ps.length ? ps.map(function(p){
+      return esc(member(p.code).name+": "+sx("จะคัดลอก "+p.n+" วัน","will copy "+p.n+" day(s)")+(p.kept ? sx(" · คงของเดิมไว้ "+p.kept+" วัน"," · "+p.kept+" day(s) left as they are") : "")); }).join("<br>")
+      : esc(sx("ยังไม่ได้เลือกผู้รับ","No receiver chosen yet"));
+    el("m-ok").disabled = !ps.some(function(p){ return p.n; });
   }
   function targets(){
-    var cur = el("sy-to").value, list = state.team.filter(function(m){ return m.code !== el("sy-from").value; });
-    el("sy-to").innerHTML = opts(list);
-    if(list.some(function(m){ return m.code === cur; })) el("sy-to").value = cur;
+    var had = picked();
+    el("sy-to").innerHTML = state.team.filter(function(m){ return m.code !== el("sy-from").value; }).map(function(m){
+      return '<label class="chk"><input type="checkbox" value="'+esc(m.code)+'"'+(had.indexOf(m.code) >= 0 ? " checked" : "")+'><span>'+esc(m.name)+'</span></label>'; }).join("");
     sync();
   }
   el("sy-from").onchange = targets;
+  /* change events from the checkboxes inside bubble up to the group */
   ["sy-to","sy-over","sy-extra"].forEach(function(id){ el(id).onchange = sync; });
   targets();
   el("m-cancel").onclick = closeModal;
   el("m-ok").onclick = function(){
     if(!schedCanEdit() || schedPublished(mk)){ closeModal(); render(); return; }      /* published by a teammate meanwhile */
-    var p = plan(), keys = Object.keys(p.ov), name = member(el("sy-to").value).name;
-    keys.forEach(function(k){ var x = k.split("|"); schedPut(x[0], x[1], p.ov[k]); });
+    var ps = plans().filter(function(p){ return p.n; });
+    ps.forEach(function(p){ Object.keys(p.ov).forEach(function(k){ var x = k.split("|"); schedPut(x[0], x[1], p.ov[k]); }); });
     closeModal();
-    schedToast(sx("คัดลอกให้ "+name+" แล้ว "+keys.length+" วัน","Copied "+keys.length+" day(s) to "+name));
+    var who = ps.map(function(p){ return member(p.code).name+" "+p.n+sx(" วัน"," day(s)"); }).join(", ");
+    schedToast(sx("คัดลอกแล้ว: ","Copied: ")+who);
     schedSave();
   };
 }
@@ -4834,7 +4915,7 @@ function schedPrint(mk){
     state.team.map(function(m){ return '<tr><th class="who">'+esc(m.name)+'</th>'+dates.map(function(ds){
       var c = schedCell(m.code, ds), br = c && schedHasTime(c) ? c : null;
       return '<td class="'+(c?"p-"+c.t:"")+'">'+(c && c.t !== "w" ? '<span>'+esc({o:sx("หยุด","Off"),n:"–",h:sx("ปพ.","Hol"),s:sx("ชดเชย","Sub")}[c.t])+'</span>' : '')+
-        (br ? '<b>'+esc(schedShortTime(br.s))+'<br>'+esc(schedShortTime(br.e))+'</b><i>'+esc(sx("พัก","brk"))+'<br>'+esc(schedShortTime(br.bs)+"–"+schedShortTime(br.be))+'</i>' : '')+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table>'+
+        (br ? '<b>'+esc(schedShortTime(br.s))+'<br>'+esc(schedShortTime(br.e))+'</b><i>'+(br.bs ? esc(sx("พัก","brk"))+'<br>'+esc(schedShortTime(br.bs)+"–"+schedShortTime(br.be)) : esc(sx("ไม่มีพัก","no brk")))+'</i>' : '')+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table>'+
     '<p>'+esc(sx("ตัวเลข = เวลาเริ่ม/เลิก และเวลาพัก · หยุด = วันหยุดประจำสัปดาห์ · – = ไม่มีตาราง (ไม่ใช่วันหยุด) · ปพ. = วันหยุดตามประเพณี · ชดเชย = หยุดชดเชย",
       "Numbers = start/end and break · Off = weekly day off · – = no schedule (not a day off) · Hol = public holiday · Sub = substitute day off"))+'</p>'+
     (hols.length ? '<p>'+esc(sx("วันหยุดตามประเพณี: ","Public holidays: ")+hols.map(function(x){ return schedDateLabel(x)+" "+holidayName(x); }).join(" · "))+'</p>' : '');

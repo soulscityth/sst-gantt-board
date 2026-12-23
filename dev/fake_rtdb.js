@@ -9,10 +9,15 @@
    - remoteWrite() simulates another client's change (events, no echo) */
 (function(){
   var root = {};
+  var infoCbs = [];
   var listeners = [];   /* {path, event, cb} */
   var log = [];         /* every update() payload, for assertions */
 
+  /* the ".sv" timestamp placeholder becomes the server's clock on write;
+     .info/* paths read from `info`, set through setInfo() */
+  var info = {".info/connected":true, ".info/serverTimeOffset":0};
   function clean(v){
+    if(v && typeof v === "object" && v[".sv"] === "timestamp") return Date.now() + info[".info/serverTimeOffset"];
     if(Array.isArray(v)){ var a = v.map(clean).filter(function(x){ return x !== undefined; }); return a.length ? a : undefined; }
     if(v && typeof v === "object"){
       var o = {}, any = false;
@@ -38,9 +43,23 @@
   function keyOf(p){ var s = segs(p); return s[s.length-1]; }
   function snap(key, val){ return {key:key, val:function(){ return deepClone(val === undefined ? null : val); }}; }
 
+  /* a write at any depth raises one child event on each collection listener
+     above it, carrying the whole child, as the real database does */
+  function watched(writes){
+    var seen = {};
+    Object.keys(writes).forEach(function(p){
+      listeners.forEach(function(l){
+        var at = null;
+        if(l.event === "value"){ if(p === l.path || p.indexOf(l.path + "/") === 0) at = l.path; }
+        else if(p.indexOf(l.path + "/") === 0) at = l.path + "/" + p.slice(l.path.length + 1).split("/")[0];
+        if(at !== null) seen[at] = 1;
+      });
+    });
+    return Object.keys(seen);
+  }
   function fire(path, before, after){
     var parent = parentOf(path), key = keyOf(path);
-    listeners.forEach(function(l){
+    listeners.slice().forEach(function(l){
       if(l.path === parent){
         if(before === undefined && after !== undefined && l.event === "child_added") l.cb(snap(key, after));
         else if(before !== undefined && after !== undefined && l.event === "child_changed") l.cb(snap(key, after));
@@ -50,19 +69,30 @@
     });
   }
   function applyWrites(writes, echo){
-    var changes = [];
-    Object.keys(writes).forEach(function(p){
-      var before = deepClone(getAt(p));
-      setAt(p, writes[p]);
+    var paths = watched(writes), before = paths.map(function(p){ return deepClone(getAt(p)); }), changes = [];
+    Object.keys(writes).forEach(function(p){ setAt(p, writes[p]); });
+    paths.forEach(function(p, i){
       var after = deepClone(getAt(p));
-      if(JSON.stringify(before) !== JSON.stringify(after)) changes.push([p, before, after]);
+      if(JSON.stringify(before[i]) !== JSON.stringify(after)) changes.push([p, before[i], after]);
     });
     changes.forEach(function(c){ fire(c[0], c[1], c[2]); });
     return changes;
   }
 
+  /* window.__rules = the rule set (with rules_sim.js loaded) makes writes obey it */
+  function denied(writes){
+    if(!window.__rules) return false;
+    var before = deepClone(root);
+    Object.keys(writes).forEach(function(p){ setAt(p, writes[p]); });
+    var after = root; root = before;
+    var bad = window.rulesCanWrite(window.__rules, before, after, Object.keys(writes), {token:{email:window.__testUser.email, email_verified:true}}, Date.now() + info[".info/serverTimeOffset"]);
+    if(bad.length) window.__denied = (window.__denied||[]).concat(bad);
+    return bad.length > 0;
+  }
+
   function ref(path){
     path = segs(path).join("/");
+    if(path in info) return {on: function(ev, cb){ infoCbs.push([path, cb]); cb(snap(path, info[path])); }};
     return {
       once: function(ev){
         /* microtask, not a timer: background tabs throttle timers to a crawl */
@@ -81,6 +111,7 @@
       update: function(obj){
         var writes = {};
         Object.keys(obj).forEach(function(k){ writes[(path ? path+"/" : "") + segs(k).join("/")] = obj[k]; });
+        if(denied(writes)) return Promise.reject(new Error("PERMISSION_DENIED: Permission denied"));
         log.push(deepClone(writes));
         applyWrites(writes, true);                       /* local events, synchronously */
         return Promise.resolve().then(function(){});               /* ack after the local events */
@@ -96,6 +127,7 @@
     dump: function(){ return deepClone(root); },
     at: function(p){ return deepClone(getAt(p)); },
     remoteWrite: function(p, v){ var w = {}; w[segs(p).join("/")] = v; applyWrites(w, false); },
+    setInfo: function(p, v){ info[p] = v; infoCbs.forEach(function(x){ if(x[0] === p) x[1](snap(p, v)); }); },
     log: log,
     lastUpdate: function(){ return log.length ? log[log.length-1] : null; },
     clearLog: function(){ log.length = 0; },

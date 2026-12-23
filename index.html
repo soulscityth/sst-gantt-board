@@ -843,6 +843,41 @@ button.schc:hover{border:1px solid var(--accent)}
   .schc{min-width:46px;height:46px}
 }
 
+/* ---------- clock, requests, approvals ---------- */
+.tsnav{display:flex;gap:6px;overflow-x:auto;white-space:nowrap;padding:9px 18px;background:var(--surface);border-bottom:1px solid var(--border);flex:0 0 auto}
+.tsnav button{border:1px solid var(--border);background:var(--surface);color:var(--text-2);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:500;flex:none}
+.tsnav button[aria-current]{background:var(--surface-3);border-color:var(--border-strong);color:var(--text);font-weight:600}
+.tsnav i{font-style:normal;color:var(--s-overdue);font-family:"IBM Plex Mono",monospace}
+.tswrap{max-width:620px;margin:0 auto;padding:16px 14px 40px;display:flex;flex-direction:column;gap:12px}
+.tswrap .tripbar{margin:0}
+.tscard{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+details.tscard{display:block} details.tscard summary{cursor:pointer;color:var(--text-2)}
+.tscard.center{align-items:center;text-align:center;padding:20px 14px}
+.tscard.ask{border:2px solid var(--today)} .tscard.warn{border-color:var(--s-postponed)}
+.tscard .btn{justify-content:center}
+.tsproj{font-size:15px}
+.tsmono,.tsbig{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.tsbig{font-size:34px;font-weight:600;line-height:1.2}
+.btn.tsgo{width:100%;min-height:50px;font-size:16px;font-weight:600;border-radius:10px}
+.btn.tsgo.out{background:var(--danger);border-color:var(--danger);color:#fff}
+.tsrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px} .tsrow>span:last-child{text-align:right}
+.tsrow.dim{color:var(--muted)}
+.tsbtns,.tsacts{display:flex;gap:8px;flex-wrap:wrap} .tsacts{margin:10px 0}
+.tsbtns .btn{flex:1 1 auto;min-height:38px}
+.tslink{border:0;background:transparent;color:var(--accent);padding:0;text-decoration:underline;text-underline-offset:2px;align-self:flex-start}
+.tsreq{display:flex;flex-direction:column;gap:3px;padding:9px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere} .tsreq:last-child{border-bottom:0}
+.tsreq .tsbtns{margin-top:6px}
+.st-approved{background:var(--s-done);color:#fff} .st-rejected,.st-declined{background:var(--danger);color:#fff}
+.st-pending,.st-consent{background:var(--s-postponed);color:#fff}
+.tsquota{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.tsquota div{background:var(--surface-2);border-radius:10px;padding:9px 4px} .tsquota b{display:block;font-size:18px;font-family:"IBM Plex Mono",monospace} .tsquota span{font-size:11px;color:var(--text-2)}
+.tsnew{display:grid;grid-template-columns:repeat(3,1fr);gap:8px} .tsnew .btn{min-height:52px;white-space:normal}
+.tscal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center} .tscal i{font-style:normal;font-size:11px;color:var(--text-2)}
+.tscal .schc{min-width:0;height:50px} .tscal .schc b{font-size:13px} .tscal .schc.t-none{border-color:var(--border)}
+.tscal .schc.today{outline:2px solid var(--today);outline-offset:-2px} .tscal .schc.todo b{color:var(--s-overdue);text-decoration:underline}
+.tsbrk{display:grid;grid-template-columns:1fr 12px 1fr 28px;gap:8px;align-items:center} .tsbrk input{background:var(--surface-2);border:1px solid var(--border);border-radius:7px;padding:6px 8px;min-width:0}
+@media (max-width:640px){ .tsnav{padding:9px 12px} .tsnav button{font-size:13px;padding:7px 13px} .tsnew{grid-template-columns:1fr 1fr} .tscal .schc{height:52px} }
+
 /* ---------- phones ----------
    The Gantt stays a desktop thing — it scrolls, and that's enough for a
    glance. The travel and work-hours tabs are what get used on a phone in
@@ -1619,7 +1654,7 @@ var saveState = "connecting";
 /* Per-viewer view state — which board is open, zoom, compact columns.
    Kept in this browser only, so browsing never publishes a new version
    and never collides with a teammate's edits. */
-var view = {activeBoard:null, dayW:24, compact:false, collapsed:{}, lang:"th", showOldDone:false, showDoneProjects:false, tripMonth:"", hoursMonth:"", schedMonth:""};
+var view = {activeBoard:null, dayW:24, compact:false, collapsed:{}, lang:"th", showOldDone:false, showDoneProjects:false, tripMonth:"", hoursMonth:"", schedMonth:"", tsTab:"clock"};
 /* tabs that render their own view instead of a Gantt board — they live
    alongside state.boards ids in view.activeBoard, so anything validating
    that value has to accept them too */
@@ -1757,17 +1792,20 @@ function flattenState(st){
   (st.schedules||[]).forEach(function(x){ recs[recPath("schedules", x.month)] = copyOmit(x, []); });
   /* "y2027", not "2027": an all-digit key risks coming back as an array */
   (st.holidays||[]).forEach(function(x){ recs[recPath("holidays", "y"+x.year)] = copyOmit(x, []); });
+  (st.attendance||[]).forEach(function(x){ recs[recPath("attendance", x.id)] = copyOmit(x, []); });
+  (st.acts||[]).forEach(function(x){ recs[recPath("acts", x.id)] = copyOmit(x, []); });
+  (st.requests||[]).forEach(function(x){ recs[recPath("requests", x.id)] = copyOmit(x, []); });
   return recs;
 }
 
 /* ---- flat records -> nested state ---- */
 function byOrder(a, b){ return ((a.order||0) - (b.order||0)); }
 function assembleState(recs){
-  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], goals2027:{}};
+  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], goals2027:{}};
   var meta = recs[recPath("meta")] || {};
   st.activeBoard = meta.activeBoard || ""; st.dayW = meta.dayW || 24; st.migrations = meta.migrations || {};
   st.goals2027 = recs[recPath("goals")] || {};
-  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[]};
+  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[]};
   Object.keys(recs).forEach(function(p){
     var parts = stripRoot(p).split("/");
     var v = recs[p];
@@ -1795,6 +1833,9 @@ function assembleState(recs){
   st.trips = groups.trips;
   st.schedules = groups.schedules;
   st.holidays = groups.holidays;
+  st.attendance = groups.attendance;
+  st.acts = groups.acts;
+  st.requests = groups.requests;
   return normalizeState(st);
 }
 
@@ -1914,6 +1955,8 @@ function subscribeRealtime(){
   listenSingle("meta"); listenSingle("goals");
   ["team","boards","sections","tasks","hours","customers","staff","trips_months"].forEach(listenCollection);
   if(schedAccess === "ok") ["schedules","holidays"].forEach(listenCollection);
+  if(tsAccess === "ok") ["attendance","acts","requests"].forEach(listenCollection);
+  watchServerClock();
   Object.keys(tripsLoaded).forEach(function(mk){ listenCollection("trips/"+mk); });
   if(archiveLoaded){ listenCollection("archive/tasks"); listenCollection("archive/hours"); }
 }
@@ -2099,6 +2142,9 @@ function patchState(path, obj){
     if(obj) upsertRecord(state.schedules, "month", obj, []); else removeRecord(state.schedules, "month", id);
     normalizeState(state);
   }
+  else if(coll === "attendance" || coll === "acts" || coll === "requests"){
+    if(obj) upsertRecord(state[coll], "id", obj, []); else removeRecord(state[coll], "id", id);
+  }
   else if(coll === "holidays"){
     if(obj) upsertRecord(state.holidays, "year", obj, []); else removeRecord(state.holidays, "year", id.slice(1));
     normalizeState(state);
@@ -2252,6 +2298,9 @@ function normalizeState(s){
     if(!x.log || typeof x.log !== "object") x.log = {};
   });
   s.holidays = s.holidays || [];
+  s.attendance = s.attendance || [];
+  s.acts = s.acts || [];
+  s.requests = s.requests || [];
   s.holidays.forEach(function(x){ if(!x.days || typeof x.days !== "object") x.days = {}; });
   /* named goals2027 historically — now tracks 2026, kept the key so live data isn't migrated */
   s.goals2027 = s.goals2027 || {salesTarget:0, participantsTarget:0, workshopsTarget:0};
@@ -2384,12 +2433,14 @@ function render(){
   }
   if(view.activeBoard === "schedule"){
     var oldSc = document.getElementById("schscroll"), oldTop = document.getElementById("viewport");
-    var keep = oldSc && {x:oldSc.scrollLeft, y:oldTop.scrollTop};
-    app.innerHTML = topbar("schedule") + goalsPanel() + scheduleView();
+    var keep = oldTop && tsLastTab === tsActiveTab() && {x:oldSc ? oldSc.scrollLeft : 0, y:oldTop.scrollTop};
+    tsLastTab = tsActiveTab();
+    app.innerHTML = topbar("schedule") + goalsPanel() + tsView();
     wire(null, null, null);
-    wireSchedule();
+    wireTs();
     var newSc = document.getElementById("schscroll");
-    if(keep && newSc){ newSc.scrollLeft = keep.x; document.getElementById("viewport").scrollTop = keep.y; }
+    if(keep && newSc) newSc.scrollLeft = keep.x;
+    if(keep) document.getElementById("viewport").scrollTop = keep.y;
     return;
   }
   if(view.activeBoard === "hours" && !isManager()){
@@ -2447,7 +2498,7 @@ function topbar(activeId){
       esc(tr("customers_tab"))+' <i>'+state.customers.length+'</i></button>'+
     '<button class="tab" role="tab" data-board="trips" aria-selected="'+(activeId==="trips")+'">'+
       esc(tr("trips_tab"))+' <i>'+tripsInMonth(curMonthKey()).length+'</i></button>'+
-    '<button class="tab" role="tab" data-board="schedule" aria-selected="'+(activeId==="schedule")+'">'+esc(sx("ตารางงาน","Schedule"))+'</button>'+
+    '<button class="tab" role="tab" data-board="schedule" aria-selected="'+(activeId==="schedule")+'">'+esc(sx("เวลาทำงาน","Work time"))+tsBadge()+'</button>'+
     '<button class="tab" role="tab" data-board="staff" aria-selected="'+(activeId==="staff")+'">'+
       esc(tr("staff_tab"))+' <i>'+state.staff.filter(function(m){ return m.active!==false; }).length+'</i></button>'+
     /* the badge counts entries still waiting on Sin or Palm — the number
@@ -3880,12 +3931,15 @@ async function applyRestore(b){
   if(fbDb){ await ensureArchive(); await ensureAllTripMonths(); }
   /* run the same normalisation a fresh load gets, so an older backup picks
      up every migration (trip routes, hour lists, escaped ledger keys) */
-  var keepSched = {schedules:state.schedules, holidays:state.holidays};
+  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests};
   state = normalizeState(JSON.parse(JSON.stringify(b.board_state)));
   /* a backup from before schedules existed (or one that can't be written
      here) says nothing about them: keep the current ones, log included */
   if(!b.board_state.schedules || schedAccess !== "ok") state.schedules = keepSched.schedules;
   if(!b.board_state.holidays || schedAccess !== "ok") state.holidays = keepSched.holidays;
+  /* punches and requests are evidence: a backup carries a copy of them, but
+     restoring one never rewrites what is on record */
+  ["attendance","acts","requests"].forEach(function(k){ state[k] = keepSched[k]; });
   if(b.gcal_sync && typeof b.gcal_sync === "object"){
     Object.keys(gcal).forEach(function(k){ delete gcal[k]; });
     Object.assign(gcal, JSON.parse(JSON.stringify(b.gcal_sync)));
@@ -3958,12 +4012,16 @@ function schedToast(msg){
 /* ---- loading: separate from loadCore's own result, so a database whose
    rules don't know these paths yet still opens the rest of the board ---- */
 async function loadSchedules(){
-  var cols = ["schedules", "holidays"];
+  /* two groups, so rules that cover only the schedule still open it */
+  var got = await Promise.all([
+    schedAccess === "ok" ? "ok" : loadSchedGroup(["schedules", "holidays"]),
+    tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "acts", "requests"])
+  ]);
+  schedAccess = got[0]; tsAccess = got[1];
+}
+async function loadSchedGroup(cols){
   var res = await Promise.all(cols.map(function(c){ return readOnce(recPath(c)); }));
-  if(res.some(function(r){ return !r.ok; })){
-    schedAccess = res.some(function(r){ return r.denied; }) ? "denied" : "error";
-    return false;
-  }
+  if(res.some(function(r){ return !r.ok; })) return res.some(function(r){ return r.denied; }) ? "denied" : "error";
   res.forEach(function(r, i){
     var v = r.value || {};
     Object.keys(v).forEach(function(k){
@@ -3972,11 +4030,10 @@ async function loadSchedules(){
       if(state) patchState(p, JSON.parse(remoteRecs[p]));
     });
   });
-  schedAccess = "ok";
   if(listenersOn) cols.forEach(listenCollection);
-  return true;
+  return "ok";
 }
-function isSchedPath(p){ return /^(schedules|holidays)\//.test(stripRoot(p)); }
+function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests)\//.test(stripRoot(p)); }
 function schedCanEdit(){ return schedAccess === "ok" && isManager() && !readOnly; }
 function schedSave(){
   clearTimeout(saveTimer);
@@ -4429,7 +4486,7 @@ function scheduleView(){
         var c = schedCell(m.code, ds), dow = parse(ds).getUTCDay(), proj = c && c.sec ? projectLabel(c.sec) : "";
         var tip = m.name+" · "+schedDateLabel(ds)+"\n"+schedCellText(c)+(proj?"\n"+proj:"")+(c&&c.note?"\n"+c.note:"");
         return '<td class="'+(dow===0||dow===6?"we ":"")+(dow===1?"mon":"")+'"><button class="schc '+(c?"t-"+c.t:"t-x")+(c&&c.t!=="w"&&schedHasTime(c)?" wk":"")+(proj?" proj":"")+
-          '" data-sch="'+esc(m.code+"|"+ds)+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'">'+schedCellHtml(c)+'</button></td>';
+          '" data-sch="'+esc(m.code+"|"+ds)+'" title="'+esc(tip)+'" aria-label="'+esc(tip)+'">'+(c && c.t === "w" && leaveOn(m.code, ds) ? '<span>'+esc(sx("ลา","Leave"))+'</span>' : schedCellHtml(c))+'</button></td>';
       }).join("")+
       '<td class="wkh">'+weeks.map(function(wk){
         var n = wk.reduce(function(a, ds){ var c = schedCell(m.code, ds); return a + (c && c.t==="w" ? schedMins(c) : 0); }, 0);
@@ -4845,6 +4902,705 @@ function schedPrint(mk){
   window.addEventListener("afterprint", done);
   window.print();
 }
+
+/* ============ clocking in, requests, leave (timesheet phase 2) ============
+   v2/attendance/{CODE}_{YYYY-MM-DD} = {id, code, date, in, out (server ms),
+     breaks:[{s,e}] when the break differed from the schedule,
+     reason, noWork, ackBy, ackAt, fixedBy, orig}
+   v2/acts/{id} = {id, code, date, t, at, mode}, camp / travel days, append only
+   v2/requests/{id} = {id, type, code, date, dateTo, from, to, reason, detail,
+     status, approver, createdBy, createdAt, decidedBy, decidedAt, ...}
+
+   Both are written straight to their own path rather than through save(): a
+   punch has to carry the server's clock, and has to be known to have landed.
+   The listeners then bring them into `state` like any other record. */
+var TS_NOW = {".sv":"timestamp"};           /* firebase.database.ServerValue.TIMESTAMP */
+var TS_ZONE = 7*3600000;                    /* Thailand, whatever the device says */
+var TS_OPEN_MAX = 16*3600000;               /* a shift still open after this was forgotten, not worked */
+var tsLastTab = "", tsAccess = "loading", tsOnline = false, tsOffset = 0;
+/* starting values only; the stored `approver` on each team record wins */
+var DEFAULT_APPROVERS = {SIN:"PALM", PALM:"SIN", KK:"SIN", KANTA:"PALM", TT:"PALM"};
+
+function watchServerClock(){
+  fbDb.ref(".info/serverTimeOffset").on("value", function(s){ tsOffset = s.val() || 0; });
+  fbDb.ref(".info/connected").on("value", function(s){
+    var was = tsOnline; tsOnline = s.val() === true;
+    if(was !== tsOnline && state && view.activeBoard === "schedule" && !document.getElementById("scrim")) queueRender(true);
+  });
+}
+function tsNow(){ return Date.now() + tsOffset; }
+function tsDate(ms){ return ymd(new Date(ms + TS_ZONE)); }
+function tsToday(){ return tsDate(tsNow()); }
+/* minutes since midnight (Thai time) of `ds`; past 1440 is the next day */
+function tsMin(ms, ds){ return Math.floor((ms + TS_ZONE - parse(ds).getTime()) / 60000); }
+function tsMs(min, ds){ return parse(ds).getTime() + min*60000 - TS_ZONE; }
+function tsHM(min){ var m = ((min % 1440) + 1440) % 1440; return pad2(Math.floor(m/60))+":"+pad2(m%60)+(min >= 1440 ? " (+1)" : ""); }
+function tsDur(min){ return Math.floor(min/60)+":"+pad2(min%60); }
+function tsStamp(ms){ return ms ? schedDateLabel(tsDate(ms))+" "+tsHM(tsMin(ms, tsDate(ms))) : "—"; }
+
+function approverOf(code){
+  var m = member(code), a = m.approver || DEFAULT_APPROVERS[code] || "";
+  return a !== code && HOURS_APPROVERS.indexOf(a) >= 0 ? a : "";
+}
+function backfillApprovers(){
+  if(!isManager()) return false;
+  var changed = false;
+  state.team.forEach(function(m){ if(!m.approver && DEFAULT_APPROVERS[m.code]){ m.approver = DEFAULT_APPROVERS[m.code]; changed = true; } });
+  return changed;
+}
+
+/* one atomic write; false (with a message) when it did not land. Refused
+   while offline: Firebase would queue it and stamp the time it reconnected. */
+async function tsWrite(updates){
+  if(tsAccess !== "ok" || !fbDb) return false;
+  if(!tsOnline){ schedToast(sx("ไม่มีอินเทอร์เน็ต ยังไม่ได้บันทึก กรุณาลองใหม่","You are offline. Nothing was saved, please try again")); return false; }
+  var full = {};
+  Object.keys(updates).forEach(function(k){ full[recPath(k)] = updates[k]; });
+  try{ await fbDb.ref().update(full); return true; }
+  catch(e){ schedToast(sx("บันทึกไม่สำเร็จ — ตรวจสิทธิ์ใน Firebase Rules","Not saved — check the Firebase Rules")); return false; }
+}
+
+/* ---- interval arithmetic, in minutes ---- */
+function ivUnion(list){
+  var out = [];
+  list.filter(function(v){ return v[1] > v[0]; }).sort(function(a, b){ return a[0]-b[0]; }).forEach(function(v){
+    var l = out[out.length-1];
+    if(l && v[0] <= l[1]) l[1] = Math.max(l[1], v[1]); else out.push([v[0], v[1]]);
+  });
+  return out;
+}
+function ivAnd(a, b){
+  var out = [];
+  a.forEach(function(x){ b.forEach(function(y){ var s = Math.max(x[0],y[0]), e = Math.min(x[1],y[1]); if(e > s) out.push([s,e]); }); });
+  return ivUnion(out);
+}
+function ivMinus(a, b){
+  var out = ivUnion(a);
+  b.forEach(function(y){
+    var next = [];
+    out.forEach(function(x){
+      if(y[1] <= x[0] || y[0] >= x[1]){ next.push(x); return; }
+      if(y[0] > x[0]) next.push([x[0], y[0]]);
+      if(y[1] < x[1]) next.push([y[1], x[1]]);
+    });
+    out = next;
+  });
+  return out;
+}
+function ivSum(a){ return a.reduce(function(n, v){ return n + v[1] - v[0]; }, 0); }
+/* "HH:MM"–"HH:MM"; an end at or before the start is past midnight */
+function hmIv(from, to){ var s = hmMin(from), e = hmMin(to); return s == null || e == null ? null : [s, e <= s ? e+1440 : e]; }
+
+/* ---- one person's day ---- */
+var TS_WORK_TYPES = ["early","ot","holiday"];
+function attOf(code, ds){ return state.attendance.filter(function(a){ return a.code === code && a.date === ds; })[0] || null; }
+function tsShift(code, ds){ return schedPublished(ds.slice(0,7)) ? schedCell(code, ds) : null; }   /* a draft is not in force */
+function tsWorkReqs(code, ds, statuses){
+  return state.requests.filter(function(r){ return r.code === code && r.date === ds && TS_WORK_TYPES.indexOf(r.type) >= 0 && statuses.indexOf(r.status) >= 0; });
+}
+function tsBreaks(a, c, ds){
+  if(Array.isArray(a.breaks) && a.breaks.length) return {how:"manual", ivs:a.breaks.map(function(b){ return hmIv(b.s, b.e); }).filter(Boolean)};
+  if(a.breakNone) return {how:"manual", ivs:[]};
+  var acts = tsActs(a.code, ds);
+  if(acts.length){
+    var ivs = [];
+    acts.forEach(function(x, i){ if(x.t === "break"){ var end = acts[i+1] ? acts[i+1].at : a.out; if(end) ivs.push([tsMin(x.at, ds), tsMin(end, ds)]); } });
+    return {how:"acts", ivs:ivs};
+  }
+  var b = schedHasTime(c) ? hmIv(c.bs, c.be) : null;
+  return {how:"auto", ivs:b ? [b] : []};
+}
+function tsActs(code, ds){ return state.acts.filter(function(x){ return x.code === code && x.date === ds; }).sort(function(x, y){ return x.at - y.at; }); }
+/* Actual time and billable time side by side. Billable = actual time inside
+   the schedule, plus approved time outside it. A request made in advance
+   covers a window, so only what was really worked in it counts; one filed
+   afterwards states the hours that were worked, so it counts as approved
+   even where there is no punch (a director's evening call with a client). */
+function tsCalc(code, ds){
+  var a = attOf(code, ds), c = tsShift(code, ds), win = schedHasTime(c) ? [hmIv(c.s, c.e)] : [];
+  var r = {a:a, c:c, win:win, plan:schedMins(c), done:!!(a && a.in && a.out), late:0, left:0, early:0, over:0, actual:0, billed:0, uncovered:0, pending:0, brk:{how:"auto", ivs:[]}};
+  function cover(st){
+    var adv = [], retro = [];
+    tsWorkReqs(code, ds, st).forEach(function(q){ var v = hmIv(q.from, q.to); if(v) (q.createdAt >= tsMs(v[1], ds) ? retro : adv).push(v); });
+    return {adv:adv, retro:retro};
+  }
+  var ok = cover(["approved"]), wait = cover(["pending","consent"]), work = [];
+  if(r.done){
+    var i = tsMin(a.in, ds), o = Math.max(i, tsMin(a.out, ds));
+    r.brk = tsBreaks(a, c, ds);
+    work = ivMinus([[i,o]], r.brk.ivs);
+    r.i = i; r.o = o; r.actual = ivSum(work);
+    if(win.length){
+      r.late = Math.max(0, Math.min(i, win[0][1]) - win[0][0]);
+      r.left = Math.max(0, win[0][1] - Math.max(o, win[0][0]));
+      r.early = ivSum(ivAnd(work, [[-1440, win[0][0]]]));
+      r.over = ivSum(ivAnd(work, [[win[0][1], 4320]]));
+    }else r.over = r.actual;
+  }
+  var paid = ivUnion(ivAnd(work, ivUnion(win.concat(ok.adv))).concat(ok.retro));
+  r.billed = ivSum(paid);
+  var rest = ivMinus(ivMinus(work, win.concat(ok.adv, ok.retro)), []);
+  r.pending = ivSum(ivAnd(rest, ivUnion(wait.adv.concat(wait.retro))));
+  /* time before the shift is simply not counted unless someone asks; time
+     after it, or on a day with no shift, has to be explained */
+  var after = win.length ? ivAnd(rest, [[win[0][1], 4320]]) : rest;
+  r.after = ivMinus(after, wait.adv.concat(wait.retro));
+  r.uncovered = a && a.noWork ? 0 : ivSum(r.after);
+  r.needReason = r.done && (r.late > 0 || r.left > 0) && !a.reason;
+  return r;
+}
+/* the punch this person is in the middle of: today's, or last night's */
+function tsOpen(code){
+  var t = tsToday(), y = ymd(addDays(parse(t), -1));
+  var hit = [attOf(code, t), attOf(code, y)].filter(function(a){ return a && a.in && !a.out && tsNow() - a.in < TS_OPEN_MAX; });
+  return hit[0] || null;
+}
+
+/* ---- leave ---- */
+/* count: "work" = scheduled working days, "cal" = consecutive calendar days */
+var LEAVE_KINDS = {
+  sick:     {th:"ลาป่วย",                    en:"Sick leave",               count:"work", paidMax:30},
+  sterile:  {th:"ลาทำหมัน",                  en:"Sterilisation leave",      count:"work", needDoc:true},
+  personal: {th:"ลากิจ",                     en:"Personal leave",           count:"work", paidMax:3},
+  maternity:{th:"ลาคลอด",                    en:"Maternity leave",          count:"cal",  max:120, paidMax:60, perEvent:true},
+  child:    {th:"ลาดูแลบุตรต่อจากลาคลอด (จ่าย 50%)", en:"Infant-care leave (50% pay)", count:"cal", max:15, perEvent:true, unsure:true},
+  spouse:   {th:"ลาช่วยคู่สมรสคลอด",           en:"Spouse birth leave",       count:"cal",  max:15, perEvent:true, birth:true, unsure:true},
+  military: {th:"ลารับราชการทหาร",             en:"Military service leave",   count:"cal",  paidMax:60, needDoc:true},
+  training: {th:"ลาฝึกอบรม ม.36 (ไม่จ่าย)",     en:"Training leave s.36 (unpaid)", count:"cal", unpaid:true, notice:7, needDoc:true}
+};
+function leaveLabel(k){ var x = LEAVE_KINDS[k]; return x ? sx(x.th, x.en) : k; }
+function dateRange(a, b){ var out = []; for(var d = parse(a); d && ymd(d) <= b && out.length < 400; d = addDays(d, 1)) out.push(ymd(d)); return out; }
+/* the days a leave uses up; `open` = days whose month has no published schedule */
+function leaveDays(r, year){
+  var k = LEAVE_KINDS[r.leave] || {}, open = 0;
+  var days = dateRange(r.date, r.dateTo || r.date).filter(function(ds){
+    if(year && ds.slice(0,4) !== String(year)) return false;
+    if(k.count !== "work") return true;
+    var s = schedOf(ds.slice(0,7));
+    if(!s || s.status !== "published"){ open++; return false; }
+    var c = schedCell(r.code, ds);
+    return !!(c && c.t === "w");
+  });
+  return {n:days.length, open:open};
+}
+function leaveUsed(code, kind, year, exceptId){
+  var n = 0, times = 0;
+  state.requests.forEach(function(r){
+    if(r.type !== "leave" || r.code !== code || r.leave !== kind || r.id === exceptId || r.workInjury) return;
+    if(r.status !== "approved" && r.status !== "pending") return;
+    var d = leaveDays(r, year).n;
+    n += d;
+    if(dateRange(r.date, r.dateTo || r.date).some(function(x){ return x.slice(0,4) === String(year); })) times++;
+  });
+  return {n:n, times:times};
+}
+function leaveOn(code, ds){
+  return state.requests.filter(function(r){ return r.type === "leave" && r.status === "approved" && r.code === code && r.date <= ds && (r.dateTo || r.date) >= ds; })[0] || null;
+}
+/* what the approver and the employee should know about one leave request */
+function leaveNotes(r){
+  var k = LEAVE_KINDS[r.leave] || {}, d = leaveDays(r), y = r.date.slice(0,4), out = [];
+  out.push(d.n+" "+(k.count === "work" ? sx("วันทำงาน","working day(s)") : sx("วันปฏิทิน","calendar day(s)")));
+  if(d.open) out.push(sx("อีก "+d.open+" วันอยู่ในเดือนที่ยังไม่ประกาศตาราง ยังนับไม่ได้", d.open+" day(s) fall in a month with no published schedule and cannot be counted yet"));
+  if(r.workInjury) out.push(sx("ป่วยจากการทำงาน ไม่นับรวมโควตา","work-related, outside the quota"));
+  else if(k.paidMax && !k.perEvent){
+    var used = leaveUsed(r.code, r.leave, y, r.id).n, left = Math.max(0, k.paidMax - used), inYear = leaveDays(r, y).n;
+    if(inYear > left) out.push(sx("เกินโควตาที่จ่าย: จ่าย "+left+" วัน ไม่จ่าย "+(inYear-left)+" วัน", "over the paid quota: "+left+" paid, "+(inYear-left)+" unpaid"));
+  }
+  else if(k.paidMax && d.n > k.paidMax) out.push(sx("จ่าย "+k.paidMax+" วัน ไม่จ่าย "+(d.n-k.paidMax)+" วัน", k.paidMax+" paid, "+(d.n-k.paidMax)+" unpaid"));
+  if(k.unpaid){
+    var u = leaveUsed(r.code, r.leave, y, r.id);
+    if(u.times >= 3 || u.n > 30) out.push(sx("ปีนี้ลาฝึกอบรมแล้ว "+u.times+" ครั้ง / "+u.n+" วัน บริษัทปฏิเสธได้", "already "+u.times+" time(s) / "+u.n+" day(s) this year, may be refused"));
+  }
+  if(r.leave === "sick" && d.n >= 3 && !r.evidence) out.push(sx("ลาป่วยตั้งแต่ 3 วันทำงาน อาจขอใบรับรองแพทย์","3+ working days: a medical certificate may be asked for"));
+  if(k.unsure) out.push(sx("วิธีนับวันรอทนายยืนยัน","how these days are counted awaits the lawyer"));
+  return out;
+}
+
+/* ---- requests ---- */
+var REQ_TYPES = {
+  early:  {th:"เข้าก่อนเวลา",              en:"Early start"},
+  ot:     {th:"ทำงานเลยเวลา / OT",         en:"Extra hours / OT"},
+  holiday:{th:"ทำงานวันหยุด",              en:"Work on a day off"},
+  fix:    {th:"แก้เวลาย้อนหลัง",            en:"Correct a punch"},
+  leave:  {th:"ลา",                       en:"Leave"},
+  outside:{th:"แจ้งงานนอก",                en:"Outside work notice"}
+};
+var OUTSIDE_NOTICE = 14;
+function reqLabel(r){ return r.type === "leave" ? leaveLabel(r.leave) : sx(REQ_TYPES[r.type].th, REQ_TYPES[r.type].en); }
+function reqStatus(r){
+  return {pending:sx("รออนุมัติ","Pending"), consent:sx("รอพนักงานยินยอม","Awaiting consent"),
+    approved:r.type === "outside" ? sx("รับทราบ","Acknowledged") : sx("อนุมัติแล้ว","Approved"),
+    rejected:sx("ไม่อนุมัติ","Rejected"), declined:sx("พนักงานไม่ยินยอม","Declined"), cancelled:sx("ยกเลิกแล้ว","Withdrawn")}[r.status] || r.status;
+}
+function reqWhen(r){
+  var s = schedDateLabel(r.date)+(r.dateTo && r.dateTo !== r.date ? " – "+schedDateLabel(r.dateTo) : "");
+  if(r.type === "fix") return s+" · "+r.from+"–"+r.to;
+  return s+(r.from ? " · "+r.from+"–"+r.to : "");
+}
+/* first scheduled working day after `ds`, for the directors' filing deadline */
+function tsNextWorkday(code, ds){
+  for(var i=1;i<=14;i++){ var x = ymd(addDays(parse(ds), i)), c = tsShift(code, x); if(c && c.t === "w") return x; }
+  return ymd(addDays(parse(ds), 1));
+}
+/* checks a request and returns {rec} ready to store, or {err} */
+function reqPlan(q){
+  var today = tsToday(), ds = q.date, code = q.code, me = currentMember();
+  if(!me) return {err:sx("บัญชีนี้ไม่ได้ผูกกับคนในทีม","This account is not linked to a team member")};
+  if(!parse(ds)) return {err:sx("ต้องระบุวันที่","A date is required")};
+  if(ds < SCHED_START) return {err:sx("ระบบเริ่มใช้ 1 ม.ค. 2570","The system starts on 1 Jan 2027")};
+  if(!String(q.reason||"").trim()) return {err:sx("ต้องกรอกเหตุผล","A reason is required")};
+  var order = !!q.order, appr = order ? me.code : approverOf(code);
+  if(order && (!isManager() || code === me.code || TS_WORK_TYPES.indexOf(q.type) < 0)) return {err:sx("สั่งงานให้ตัวเองไม่ได้","You cannot order work for yourself")};
+  if(!order && code !== me.code) return {err:sx("ส่งคำขอแทนคนอื่นไม่ได้","You can only file your own requests")};
+  if(!appr) return {err:sx("ยังไม่ได้ตั้งผู้อนุมัติ (ปุ่ม “ทีม”)","No approver is set (see “Team”)")};
+  var rec = {id:uid("rq"), type:q.type, code:code, date:ds, reason:String(q.reason).trim(), status:"pending", approver:appr, createdBy:me.code, createdAt:TS_NOW};
+  if(String(q.detail||"").trim()) rec.detail = String(q.detail).trim();
+  if(String(q.evidence||"").trim()) rec.evidence = String(q.evidence).trim();
+  var live = state.requests.filter(function(r){ return r.code === code && ["pending","consent","approved"].indexOf(r.status) >= 0; });
+  var c = tsShift(code, ds);
+
+  if(TS_WORK_TYPES.indexOf(q.type) >= 0 || q.type === "outside" || q.type === "fix"){
+    var iv = hmIv(q.from, q.to);
+    if(!iv) return {err:sx("ต้องระบุเวลาเริ่มและเวลาสิ้นสุด","Start and end times are required")};
+    if(iv[1] - iv[0] > 16*60) return {err:sx("ช่วงเวลายาวเกิน 16 ชม. ตรวจเวลาอีกครั้ง","That is over 16 hours, please check the times")};
+    rec.from = q.from; rec.to = q.to;
+  }
+  if(TS_WORK_TYPES.indexOf(q.type) >= 0){
+    var off = c && ["o","h","s"].indexOf(c.t) >= 0;
+    if(q.type === "holiday" && c && !off) return {err:sx("วันนี้ไม่ใช่วันหยุดตามตาราง ให้ใช้ “ทำงานเลยเวลา / OT”","That is not a day off, use “Extra hours / OT”")};
+    if(q.type !== "holiday" && off && !schedHasTime(c)) return {err:sx("วันนี้เป็นวันหยุด ให้ใช้ “ทำงานวันหยุด”","That is a day off, use “Work on a day off”")};
+    if(q.type === "early"){
+      if(!schedHasTime(c)) return {err:sx("วันนั้นไม่มีเวลาเริ่มตามตาราง","There is no scheduled start that day")};
+      if(iv[0] >= hmMin(c.s) || iv[1] > hmMin(c.s)) return {err:sx("ต้องเป็นช่วงก่อนเวลาเริ่ม "+c.s,"Must be before the scheduled start "+c.s)};
+    }
+    if(live.some(function(r){ var v = r.date === ds && TS_WORK_TYPES.indexOf(r.type) >= 0 && hmIv(r.from, r.to); return v && ivSum(ivAnd([v],[iv])) > 0; }))
+      return {err:sx("มีคำขอช่วงเวลานี้อยู่แล้ว","There is already a request for this time")};
+    if(HOURS_APPROVERS.indexOf(code) >= 0 && !order){
+      if(!rec.detail) return {err:sx("กรรมการต้องระบุเรื่องหรือลูกค้าที่เกี่ยวข้อง","Directors must name the subject or client")};
+      /* flagged for the approver, not refused: the hours may still be owed */
+      if(today > tsNextWorkday(code, ds)) rec.late = true;
+    }
+    if(order){
+      rec.ordered = true;
+      if(q.type === "early"){ rec.status = "approved"; rec.decidedBy = me.code; rec.decidedAt = TS_NOW; }
+      else rec.status = "consent";
+    }
+  }
+  else if(q.type === "fix"){
+    if(ds > today) return {err:sx("แก้เวลาของวันในอนาคตไม่ได้","You cannot correct a future day")};
+    if(tsMs(iv[1], ds) > tsNow()) return {err:sx("เวลาออกยังมาไม่ถึง","The end time has not happened yet")};
+    if(live.some(function(r){ return r.type === "fix" && r.date === ds && r.status === "pending"; })) return {err:sx("มีคำขอแก้เวลาของวันนี้รออยู่แล้ว","A correction for this day is already pending")};
+    if(q.bs || q.be){
+      var bv = hmIv(q.bs, q.be);
+      if(!bv || ivSum(ivAnd([bv],[iv])) !== bv[1]-bv[0]) return {err:sx("เวลาพักต้องอยู่ระหว่างเวลาทำงาน","The break must fall inside the working time")};
+      rec.breaks = [{s:q.bs, e:q.be}];
+    }
+  }
+  else if(q.type === "leave"){
+    var k = LEAVE_KINDS[q.leave];
+    if(!k) return {err:sx("เลือกประเภทการลา","Choose the kind of leave")};
+    rec.leave = q.leave; rec.dateTo = q.dateTo || ds;
+    if(!parse(rec.dateTo) || rec.dateTo < ds) return {err:sx("วันสิ้นสุดต้องไม่ก่อนวันเริ่ม","The last day cannot be before the first")};
+    if(live.some(function(r){ return r.type === "leave" && r.date <= rec.dateTo && (r.dateTo||r.date) >= ds; })) return {err:sx("มีการลาช่วงนี้อยู่แล้ว","There is already leave in this period")};
+    if(k.needDoc && !rec.evidence) return {err:sx("ต้องแนบเอกสาร (ใบรับรองแพทย์ หมายเรียก หรือหลักสูตร)","A document is required (certificate, summons or course outline)")};
+    if(k.notice && diffDays(parse(today), parse(ds)) < k.notice) return {err:sx("ต้องแจ้งล่วงหน้าอย่างน้อย "+k.notice+" วัน","At least "+k.notice+" days' notice is required")};
+    if(q.leave === "sick" && q.workInjury) rec.workInjury = true;
+    if(k.birth){
+      if(!parse(q.birthDate)) return {err:sx("ต้องระบุวันคลอด","The date of birth is required")};
+      if(ds < q.birthDate || diffDays(parse(q.birthDate), parse(rec.dateTo)) > 90) return {err:sx("ต้องใช้ภายใน 90 วันหลังคลอด","Must be used within 90 days of the birth")};
+      rec.birthDate = q.birthDate;
+    }
+    var d = leaveDays(rec);
+    if(k.max && d.n > k.max) return {err:sx("ลาได้ไม่เกิน "+k.max+" วัน","At most "+k.max+" days")};
+    if(!d.n && !d.open) return {err:sx("ช่วงนี้ไม่มีวันทำงานตามตาราง ไม่ต้องลา","No scheduled working days in this period")};
+  }
+  else if(q.type === "outside"){
+    if(diffDays(parse(today), parse(ds)) < OUTSIDE_NOTICE) rec.late = true;
+    var sh = schedHasTime(c) ? hmIv(c.s, c.e) : null;
+    if(sh && ivSum(ivAnd([sh],[iv]))) rec.clash = true;
+  }
+  return {rec:rec};
+}
+function reqNotes(r){
+  var out = r.type === "leave" ? leaveNotes(r) : [];
+  if(r.late) out.push(r.type === "outside" ? sx("แจ้งล่วงหน้าไม่ถึง 14 วัน","less than 14 days' notice") : sx("ยื่นเกินวันทำงานถัดไป","filed after the next working day"));
+  if(r.clash) out.push(sx("ชนกับตารางที่ประกาศแล้ว","clashes with the published schedule"));
+  if(r.ordered) out.push(sx("บริษัทเป็นผู้ขอ/สั่ง","at the company's request"));
+  if(TS_WORK_TYPES.indexOf(r.type) >= 0 || r.type === "fix"){
+    var x = tsCalc(r.code, r.date);
+    if(x.a && x.a.in) out.push(sx("เวลาจริง ","actual ")+tsHM(tsMin(x.a.in, r.date))+"–"+(x.a.out ? tsHM(tsMin(x.a.out, r.date)) : "…"));
+    if(schedHasTime(x.c)) out.push(sx("ตาราง ","schedule ")+x.c.s+"–"+x.c.e);
+  }
+  return out;
+}
+function canDecide(r){ var me = currentMember(); return !!(me && isManager() && r.status === "pending" && r.approver === me.code && r.code !== me.code); }
+async function decideRequest(id, ok, note){
+  var r = state.requests.filter(function(x){ return x.id === id; })[0];
+  if(!r || !canDecide(r)) return false;
+  if(!ok && !String(note||"").trim()) return false;
+  var p = "requests/"+id+"/", up = {};
+  up[p+"status"] = ok ? "approved" : "rejected";
+  up[p+"decidedBy"] = currentMember().code; up[p+"decidedAt"] = TS_NOW;
+  if(String(note||"").trim()) up[p+"decideNote"] = String(note).trim();
+  if(ok && r.type === "fix"){
+    /* the approved times replace the punch; what was there first is kept */
+    var a = attOf(r.code, r.date), iv = hmIv(r.from, r.to), rec = {id:r.code+"_"+r.date, code:r.code, date:r.date, in:tsMs(iv[0], r.date), out:tsMs(iv[1], r.date), fixedBy:id, reason:r.reason};
+    if(a){
+      rec.orig = a.orig || JSON.parse(JSON.stringify({in:a.in||0, out:a.out||0, breaks:a.breaks||[]}));
+      if(!r.breaks && a.breaks) rec.breaks = a.breaks;
+      if(!r.breaks && a.breakNone) rec.breakNone = true;
+    }
+    if(r.breaks) rec.breaks = r.breaks;
+    up["attendance/"+r.code+"_"+r.date] = rec;
+  }
+  return tsWrite(up);
+}
+async function answerConsent(id, yes){
+  var r = state.requests.filter(function(x){ return x.id === id; })[0], me = currentMember();
+  if(!r || !me || r.code !== me.code || r.status !== "consent") return false;
+  var p = "requests/"+id+"/", up = {};
+  up[p+"status"] = yes ? "approved" : "declined"; up[p+"consentAt"] = TS_NOW;
+  if(yes){ up[p+"decidedBy"] = r.approver; up[p+"decidedAt"] = TS_NOW; }
+  return tsWrite(up);
+}
+function withdrawRequest(id){
+  var r = state.requests.filter(function(x){ return x.id === id; })[0], me = currentMember();
+  if(!r || !me || r.createdBy !== me.code || ["pending","consent"].indexOf(r.status) < 0) return Promise.resolve(false);
+  var up = {}; up["requests/"+id+"/status"] = "cancelled"; return tsWrite(up);
+}
+
+/* ---- punching ---- */
+async function punchIn(){
+  var me = currentMember(), ds = tsToday();
+  if(!me || ds < SCHED_START || tsOpen(me.code) || attOf(me.code, ds)) return false;
+  var up = {}; up["attendance/"+me.code+"_"+ds] = {id:me.code+"_"+ds, code:me.code, date:ds, in:TS_NOW};
+  return tsWrite(up);
+}
+async function punchOut(){
+  var me = currentMember(), a = me && tsOpen(me.code);
+  if(!a) return false;
+  var up = {}; up["attendance/"+a.code+"_"+a.date+"/out"] = TS_NOW;
+  return tsWrite(up);
+}
+function punchAct(t, mode){
+  var me = currentMember(), a = me && tsOpen(me.code);
+  if(!a) return Promise.resolve(false);
+  var up = {}, id = uid("ac"), x = {id:id, code:a.code, date:a.date, t:t, at:TS_NOW};
+  if(mode) x.mode = mode;
+  up["acts/"+id] = x;
+  return tsWrite(up);
+}
+function actLabel(x){
+  return {work:sx("ทำงาน","Work"), "break":sx("พัก","Break"), night:sx("เวรกลางคืน","Night duty"), travel:sx("เดินทาง","Travel")}[x.t]+
+    (x.mode ? " · "+{pass:sx("ผู้โดยสาร","passenger"), drive:sx("ขับรถ","driving"), care:sx("ดูแลผู้เข้าร่วม","minding participants")}[x.mode] : "");
+}
+
+/* ---- screens ---- */
+/* on the main tab: consents this person owes, plus approvals waiting on them */
+function tsBadge(){
+  var n = tsTabs().reduce(function(a, t){ return a + (t[2]||0); }, 0);
+  return n ? ' <i>'+n+'</i>' : '';
+}
+function tsTabs(){
+  var me = currentMember(), out = [];
+  if(me) out.push(["clock", sx("ลงเวลา","Clock")], ["mine", sx("ตารางของฉัน","My schedule")], ["req", sx("คำขอ","Requests"), state.requests.filter(function(r){ return r.code === me.code && r.status === "consent"; }).length]);
+  if(me && isManager()) out.push(["ok", sx("อนุมัติ","Approvals"), tsApprovalCount()]);
+  out.push(["team", sx("ตารางทีม","Team schedule")]);
+  return out;
+}
+function tsActiveTab(){ var t = tsTabs().map(function(x){ return x[0]; }); return t.indexOf(view.tsTab) >= 0 ? view.tsTab : t[0]; }
+function tsNav(){
+  var cur = tsActiveTab();
+  return '<nav class="tsnav" aria-label="'+esc(sx("เมนูเวลาทำงาน","Work time menu"))+'">'+tsTabs().map(function(t){
+    return '<button data-ts="'+t[0]+'"'+(t[0]===cur ? ' aria-current="page"' : '')+'>'+esc(t[1])+(t[2] ? ' <i>'+t[2]+'</i>' : '')+'</button>'; }).join("")+'</nav>';
+}
+function tsView(){
+  var t = tsActiveTab();
+  if(t === "team") return tsNav()+scheduleView();
+  if(tsAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+
+    esc(tsAccess === "denied" ? sx("ให้เพิ่มสิทธิ์ v2/attendance และ v2/requests ใน Firebase Rules แล้วกดลองใหม่","Add v2/attendance and v2/requests to the Firebase Rules, then retry") : sx("โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่","The data did not load. Check the connection and retry"))+
+    '</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
+  return tsNav()+'<div class="viewport" id="viewport"><div class="tswrap">'+{clock:clockView, mine:mineView, req:reqView, ok:okView}[t]()+'</div></div>';
+}
+function tsRow(l, r, cls){ return '<div class="tsrow '+(cls||"")+'"><span>'+l+'</span><span>'+r+'</span></div>'; }
+function clockView(){
+  var me = currentMember(), open = tsOpen(me.code), ds = open ? open.date : tsToday(), x = tsCalc(me.code, ds), a = x.a, c = x.c, lv = leaveOn(me.code, ds), hol = holidayName(ds);
+  var html = tsOnline ? "" : '<section class="tscard warn">'+esc(sx("ไม่มีอินเทอร์เน็ต ลงเวลายังไม่ได้","You are offline, clocking is unavailable"))+'</section>';
+  html += '<section class="tscard"><div class="tsrow"><span class="hint">'+esc(schedDateLabel(ds))+'</span><span class="schchip">'+esc(lv ? sx("ลา","Leave") : c ? schedTypeLabel(c.t) : sx("ยังไม่ประกาศตาราง","No published schedule"))+'</span></div>'+
+    (c && c.sec && projectLabel(c.sec) ? '<b class="tsproj">'+esc(projectLabel(c.sec))+'</b>' : '')+(hol ? '<span>'+esc(hol)+'</span>' : '')+
+    (schedHasTime(c) ? '<span class="tsmono">'+esc(c.s+" – "+c.e+" · "+sx("พัก","break")+" "+c.bs+" – "+c.be+" · "+schedH(schedMins(c))+sx(" ชม."," h"))+'</span>' : '')+'</section>';
+
+  var body;
+  if(ds < SCHED_START) body = '<span>'+esc(sx("เริ่มลงเวลาได้วันที่ 1 ม.ค. 2570","Clocking starts on 1 January 2027"))+'</span>';
+  else if(open){
+    body = '<span class="hint">'+esc(sx("เข้างาน ","In at ")+tsHM(tsMin(a.in, ds)))+'</span><b class="tsbig" id="ts-elapsed" data-in="'+a.in+'">'+tsDur(Math.max(0, tsMin(tsNow(), ds)-tsMin(a.in, ds)))+'</b>'+
+      '<button class="btn tsgo out" id="ts-out"'+(tsOnline?"":" disabled")+'>'+esc(sx("ออกงาน","Clock out"))+'</button>'+
+      '<span class="hint">'+esc(schedHasTime(c) ? sx("ระบบหักเวลาพักตามตารางให้เอง","The scheduled break is taken off for you") : sx("วันนี้ไม่มีเวลาตามตาราง ต้องมีคำขอที่อนุมัติจึงจะคิดเงิน","No scheduled hours today: an approved request is needed for pay"))+'</span>';
+  }else if(a) body = '<span class="hint">'+esc(sx("ออกงานแล้ว","Clocked out"))+'</span><b class="tsbig">'+esc(tsHM(tsMin(a.in, ds))+" – "+(a.out ? tsHM(tsMin(a.out, ds)) : "?"))+'</b><span>'+esc(sx("ชั่วโมงที่คิดเงิน ","Billable ")+tsDur(x.billed)+(x.pending ? sx(" · รออนุมัติ "," · awaiting approval ")+tsDur(x.pending) : ""))+'</span>'+
+      '<span class="hint">'+esc(sx("ทำงานเพิ่มหลังออกงาน ให้ส่งคำขอพร้อมเวลาเริ่มและสิ้นสุด","Worked again later? File a request with the start and end times"))+'</span>';
+  else body = '<b class="tsbig" id="ts-clock">'+tsHM(tsMin(tsNow(), ds))+'</b><button class="btn primary tsgo" id="ts-in"'+(tsOnline?"":" disabled")+'>'+esc(sx("เข้างาน","Clock in"))+'</button>'+
+      (lv ? '<span class="hint">'+esc(sx("วันนี้มีการลาที่อนุมัติแล้ว","You have approved leave today"))+'</span>' : '');
+  html += '<section class="tscard center">'+body+'</section>';
+
+  if(open){
+    var acts = tsActs(me.code, ds);
+    html += '<details class="tscard" id="ts-camp"'+(acts.length || view.tsCamp ? " open" : "")+'><summary>'+esc(sx("วันค่าย / วันเดินทาง: บันทึกกิจกรรม","Camp / travel day: log activities"))+'</summary><div class="tsacts">'+
+      [["work",""],["break",""],["night",""],["travel","pass"],["travel","drive"],["travel","care"]].map(function(p){ return '<button class="btn sm" data-act="'+p[0]+'" data-mode="'+p[1]+'">'+esc(actLabel({t:p[0], mode:p[1]}))+'</button>'; }).join("")+'</div>'+
+      '<span class="hint">'+esc(sx("กดเมื่อเปลี่ยนกิจกรรม · เมื่อใช้ปุ่มเหล่านี้ ระบบหักเฉพาะช่วงที่กดพัก · กติกาเวรกลางคืนและการเดินทางจะคิดเมื่อระบบค่ายพร้อม","Press when the activity changes. Only the breaks you log are taken off. Night duty and travel rules apply once the camp module is ready"))+'</span></details>';
+  }
+  if(a && a.in) html += dayDetail(me.code, ds, true);
+
+  /* anything from earlier days still needing an answer from this person */
+  var todo = dateRange(SCHED_START > ymd(addDays(parse(tsToday()), -40)) ? SCHED_START : ymd(addDays(parse(tsToday()), -40)), ymd(addDays(parse(tsToday()), -1))).filter(function(d){ return d !== ds && tsTodo(me.code, d); });
+  if(todo.length) html += '<section class="tscard warn"><b>'+esc(sx("วันที่ต้องกรอกเพิ่ม","Days that need an answer"))+'</b>'+todo.reverse().map(function(d){
+    return tsRow(esc(schedDateLabel(d)+" · "+tsTodo(me.code, d)), '<button class="btn sm" data-day="'+d+'">'+esc(sx("กรอก","Answer"))+'</button>'); }).join("")+'</section>';
+  return html;
+}
+/* why a past day is unfinished, or "" */
+function tsTodo(code, ds){
+  var x = tsCalc(code, ds), fix = state.requests.some(function(r){ return r.type === "fix" && r.code === code && r.date === ds && r.status === "pending"; });
+  if(fix) return "";
+  if(x.a && x.a.in && !x.a.out) return tsNow() - x.a.in < TS_OPEN_MAX ? "" : sx("ไม่ได้กดออกงาน","no clock-out");
+  if(!x.a) return x.c && x.c.t === "w" && !leaveOn(code, ds) && !state.requests.some(function(r){ return r.type === "leave" && r.status === "pending" && r.code === code && r.date <= ds && (r.dateTo||r.date) >= ds; }) ? sx("ไม่ได้ลงเวลา","no record") : "";
+  if(x.needReason) return sx("เวลาไม่ตรงตาราง ยังไม่มีเหตุผล","off schedule, no reason given");
+  if(x.uncovered) return sx("มีเวลานอกตาราง "+tsDur(x.uncovered)+" ที่ยังไม่มีคำขอ", tsDur(x.uncovered)+" outside the schedule with no request");
+  return "";
+}
+function dayDetail(code, ds, mine){
+  var x = tsCalc(code, ds), a = x.a, html = "";
+  if(!a || !a.in) return "";
+  if(x.done && mine && x.uncovered){
+    html += '<section class="tscard ask"><b>'+esc(x.win.length ? sx("ออกงานเลยเวลาตามตาราง "+tsDur(x.uncovered)+" ชม.", tsDur(x.uncovered)+" h past the scheduled end") : sx("ทำงานในวันที่ไม่มีเวลาตามตาราง "+tsDur(x.uncovered)+" ชม.", tsDur(x.uncovered)+" h on a day with no scheduled hours"))+'</b>'+
+      '<span class="hint">'+esc(sx("คิดเงินได้เมื่อมีคำขอที่อนุมัติแล้ว · OT นับเฉพาะส่วนที่ทั้งวันเกิน 8 ชม.","Paid once a request is approved. OT is only the part of the day over 8 hours"))+'</span>'+
+      '<div class="tsbtns"><button class="btn primary" data-over="'+ds+'">'+esc(sx("ส่งคำขออนุมัติ","Request approval"))+'</button><button class="btn" data-nowork="'+ds+'">'+esc(sx("ไม่ได้ทำงานช่วงนั้น","I was not working then"))+'</button></div></section>';
+  }
+  if(mine && x.needReason) html += '<section class="tscard ask"><b>'+esc([x.late ? sx("เข้างานสาย ","Late by ")+tsDur(x.late) : "", x.left ? sx("ออกก่อนเวลา ","Left early by ")+tsDur(x.left) : ""].filter(Boolean).join(" · "))+'</b>'+
+    '<span class="hint">'+esc(sx("ช่วงนี้ไม่ได้ค่าจ้าง แต่ไม่หักเพิ่ม · ถ้าบริษัทสั่งเลื่อน ให้แจ้งในเหตุผล ผู้อนุมัติจะบันทึกให้จ่ายเต็ม","This time is unpaid, with no further deduction. If the company moved the hours, say so: the approver will record it as paid"))+'</span><button class="btn primary" data-reason="'+ds+'">'+esc(sx("กรอกเหตุผล","Give a reason"))+'</button></section>';
+  if(!x.done) return html;
+  html += '<section class="tscard"><b>'+esc(sx("ช่วงเวลาของวัน","The day"))+'</b>'+
+    tsRow(esc(sx("เวลาจริง","Actual")), '<span class="tsmono">'+esc(tsHM(x.i)+"–"+tsHM(x.o)+" · "+tsDur(x.actual))+'</span>')+
+    x.brk.ivs.map(function(b){ return tsRow(esc(sx("พัก","Break")+(x.brk.how === "auto" ? sx(" (ตามตาราง อัตโนมัติ)"," (from the schedule)") : sx(" (บันทึกเอง)"," (entered)"))), '<span class="tsmono">'+esc(tsHM(b[0])+"–"+tsHM(b[1]))+'</span>'); }).join("")+
+    tsActs(code, ds).map(function(t){ return tsRow(esc(actLabel(t)), '<span class="tsmono">'+esc(tsHM(tsMin(t.at, ds)))+'</span>'); }).join("")+
+    (x.early ? tsRow(esc(sx("มาก่อนเวลา","Before the start")), esc(tsDur(x.early))+(mine && !tsWorkReqs(code, ds, ["pending","approved"]).some(function(r){ return r.type === "early"; }) ? ' <button class="tslink" data-early="'+ds+'">'+esc(sx("ขออนุมัติย้อนหลัง","request approval"))+'</button>' : ''), "dim") : "")+
+    (x.late ? tsRow(esc(sx("สาย","Late")), esc(tsDur(x.late))) : "")+(x.left ? tsRow(esc(sx("ออกก่อนเวลา","Left early")), esc(tsDur(x.left))) : "")+
+    (x.pending ? tsRow(esc(sx("นอกตาราง รออนุมัติ","Outside schedule, awaiting approval")), esc(tsDur(x.pending))) : "")+
+    tsRow('<b>'+esc(sx("ชั่วโมงที่คิดเงิน","Billable"))+'</b>', '<b class="tsmono">'+esc(tsDur(x.billed))+'</b>')+
+    (a.reason ? tsRow(esc(sx("เหตุผล","Reason")), esc(a.reason)) : "")+
+    (a.ackBy ? '<span class="hint">'+esc(sx("รับทราบโดย ","Seen by ")+member(a.ackBy).name)+'</span>' : "")+
+    (a.orig ? '<span class="hint">'+esc(sx("แก้เวลาโดยคำขอที่อนุมัติ · เดิม ","Corrected by an approved request, was ")+(a.orig.in ? tsHM(tsMin(a.orig.in, ds)) : "—")+"–"+(a.orig.out ? tsHM(tsMin(a.orig.out, ds)) : "—"))+'</span>' : "")+
+    (mine ? '<div class="tsbtns">'+(ds === tsToday() && !tsActs(code, ds).length ? '<button class="btn sm" data-brk="'+ds+'">'+esc(sx("พักไม่ตรงตาราง?","Different break?"))+'</button>' : '')+'<button class="btn sm" data-fix="'+ds+'">'+esc(sx("ขอแก้เวลา","Request a correction"))+'</button></div>' : '')+'</section>';
+  return html;
+}
+function mineView(){
+  var me = currentMember(), mk = activeSchedMonth(), s = schedOf(mk), pub = schedPublished(mk), dates = schedDates(mk), today = tsToday();
+  var pad = (parse(dates[0]).getUTCDay()+6)%7, cells = "";
+  for(var i=0;i<pad;i++) cells += '<span></span>';
+  dates.forEach(function(ds){
+    var c = pub ? schedCell(me.code, ds) : null, lv = leaveOn(me.code, ds), todo = ds < today && ds >= SCHED_START && tsTodo(me.code, ds);
+    cells += '<button class="schc '+(c ? "t-"+c.t : "t-none")+(ds===today ? " today" : "")+(todo ? " todo" : "")+'" data-day="'+ds+'" title="'+esc(schedDateLabel(ds)+" "+(pub ? schedCellText(c) : "")+(holidayName(ds) ? " "+holidayName(ds) : "")+(todo ? " · "+todo : ""))+'"><b>'+(+ds.slice(8))+'</b><span>'+
+      (lv ? esc(sx("ลา","Leave")) : c ? (schedHasTime(c) ? esc(schedShortTime(c.s)+"–"+schedShortTime(c.e)) : schedCellHtml(c)) : "")+'</span></button>';
+  });
+  var hist = dates.filter(function(ds){ return attOf(me.code, ds); }).reverse().map(function(ds){
+    var x = tsCalc(me.code, ds);
+    return tsRow('<button class="tslink" data-day="'+ds+'">'+esc(schedDateLabel(ds))+'</button> <span class="tsmono">'+esc(tsHM(tsMin(x.a.in, ds))+"–"+(x.a.out ? tsHM(tsMin(x.a.out, ds)) : "?"))+'</span>', '<span class="tsmono">'+esc(tsDur(x.billed))+'</span>'); }).join("");
+  var logs = s && pub ? Object.keys(s.log).map(function(k){ return s.log[k]; }).filter(function(l){ return l.code === me.code; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; }) : [];
+  return '<div class="tripbar"><label class="hint" for="sch-month">'+esc(sx("เดือน","Month"))+'</label><select id="sch-month">'+schedMonths().map(function(k){ return '<option value="'+k+'"'+(k===mk?" selected":"")+'>'+esc(schedMonthLabel(k))+'</option>'; }).join("")+'</select><div class="spacer"></div><span class="schchip'+(pub?" pub":"")+'">'+esc(pub ? sx("ประกาศแล้ว","Published") : sx("ยังไม่ประกาศ","Not published"))+'</span></div>'+
+    '<section class="tscard"><div class="tscal">'+[1,2,3,4,5,6,0].map(function(d){ return '<i>'+esc(schedDow(ymd(addDays(parse("2027-01-03"), d))))+'</i>'; }).join("")+cells+'</div></section>'+
+    (logs.length ? '<section class="tscard"><b>'+esc(sx("มีการเปลี่ยนแปลงหลังประกาศ","Changes after publishing"))+'</b>'+logs.map(function(l){ return '<div><b>'+esc(schedDateLabel(l.date))+'</b> '+esc(schedKindLabel(l.kind))+'<div class="hint">'+esc(schedCellText(l.from)+" → "+schedCellText(l.to)+" · "+l.reason)+'</div></div>'; }).join("")+'</section>' : "")+
+    '<section class="tscard"><div class="tsrow"><b>'+esc(sx("ประวัติลงเวลา","Clock history"))+'</b><span class="hint">'+esc(sx("ชม.ที่คิดเงิน","billable h"))+'</span></div>'+(hist || '<span class="hint">'+esc(sx("ยังไม่มี","None yet"))+'</span>')+'</section>';
+}
+function reqCard(r, acts){
+  return '<div class="tsreq"><div class="tsrow"><b>'+esc(reqLabel(r))+'</b><span class="schchip st-'+esc(r.status)+'">'+esc(reqStatus(r))+'</span></div>'+
+    '<span>'+esc((acts === "ok" ? member(r.code).name+" · " : "")+reqWhen(r))+'</span><span>'+esc(r.reason+(r.detail ? " · "+r.detail : ""))+'</span>'+
+    (r.evidence ? '<span class="hint">'+esc(sx("หลักฐาน: ","Evidence: ")+r.evidence)+'</span>' : "")+
+    (reqNotes(r).length ? '<span class="hint">'+esc(reqNotes(r).join(" · "))+'</span>' : "")+
+    '<span class="hint">'+esc(sx("ส่ง ","Sent ")+tsStamp(r.createdAt)+(r.decidedBy ? " · "+reqStatus(r)+sx(" โดย "," by ")+member(r.decidedBy).name+" "+tsStamp(r.decidedAt) : sx(" · ผู้อนุมัติ "," · approver ")+member(r.approver).name)+(r.decideNote ? " · "+r.decideNote : ""))+'</span>'+
+    (acts === "ok" && canDecide(r) ? '<div class="tsbtns"><button class="btn" data-no="'+esc(r.id)+'">'+esc(sx("ไม่อนุมัติ","Reject"))+'</button><button class="btn primary" data-yes="'+esc(r.id)+'">'+esc(r.type === "outside" ? sx("รับทราบ","Acknowledge") : sx("อนุมัติ","Approve"))+'</button></div>' : "")+
+    (acts === "consent" ? '<div class="tsbtns"><button class="btn" data-cno="'+esc(r.id)+'">'+esc(sx("ไม่ยินยอม","Decline"))+'</button><button class="btn primary" data-cyes="'+esc(r.id)+'">'+esc(sx("ยินยอม","Agree"))+'</button></div><span class="hint">'+esc(sx("ขอเฉพาะครั้งนี้ ไม่ใช่ความยินยอมเหมารวม · ปฏิเสธได้โดยไม่มีผลเสีย","This time only, not blanket consent. You may decline without any penalty"))+'</span>' : "")+
+    (acts === "mine" && ["pending","consent"].indexOf(r.status) >= 0 && r.createdBy === currentMember().code ? '<button class="tslink" data-wd="'+esc(r.id)+'">'+esc(sx("ยกเลิกคำขอ","Withdraw"))+'</button>' : "")+'</div>';
+}
+function newest(a, b){ return (b.createdAt||0) - (a.createdAt||0); }
+function reqView(){
+  var me = currentMember(), y = tsToday() < SCHED_START ? "2027" : tsToday().slice(0,4), all = state.requests.filter(function(r){ return r.code === me.code; }).sort(newest);
+  var ask = all.filter(function(r){ return r.status === "consent"; });
+  function quota(k){ return Math.max(0, LEAVE_KINDS[k].paidMax - leaveUsed(me.code, k, y).n); }
+  function q(n, l){ return '<div><b>'+esc(String(n))+'</b><span>'+esc(l)+'</span></div>'; }
+  return (ask.length ? '<section class="tscard ask"><b>'+esc(sx("ขอความยินยอม · รอคุณตอบ","Your consent is needed"))+'</b>'+ask.map(function(r){ return reqCard(r, "consent"); }).join("")+'</section>' : "")+
+    '<section class="tscard"><b>'+esc(sx("สิทธิ์ลาคงเหลือ ปี ","Leave left in ")+schedYear(y))+'</b><div class="tsquota">'+q(quota("sick"), sx("ลาป่วยที่จ่าย (วัน)","Paid sick days"))+q(quota("personal"), sx("ลากิจที่จ่าย (วัน)","Paid personal days"))+
+      q(leaveUsed(me.code, "training", y).times+"/3", sx("ลาฝึกอบรม (ครั้ง)","Training leave (times)"))+'</div><span class="hint">'+esc(sx("พักร้อนเริ่มปี 2571 (ครบ 1 ปี) · อบรมที่บริษัทส่งไปไม่ใช่วันลา ให้ลงเวลาตามปกติ","Annual leave starts in 2028. Training the company sends you to is work, not leave: clock in as usual"))+'</span></section>'+
+    '<div class="tsnew">'+[["leave",sx("ขอลา","Leave")],["ot",sx("ขอ OT / ทำงานเพิ่ม","Extra hours / OT")],["early",sx("เข้าก่อนเวลา","Early start")],["holiday",sx("ทำงานวันหยุด","Work a day off")],["fix",sx("แก้เวลา","Correct a punch")],["outside",sx("แจ้งงานนอก (≥ 14 วัน)","Outside work (≥ 14 days)")]].map(function(b){
+      return '<button class="btn" data-new="'+b[0]+'">'+esc(b[1])+'</button>'; }).join("")+'</div>'+
+    '<section class="tscard"><b>'+esc(sx("คำขอของฉัน","My requests"))+'</b>'+(all.filter(function(r){ return r.status !== "consent"; }).map(function(r){ return reqCard(r, "mine"); }).join("") || '<span class="hint">'+esc(sx("ยังไม่มีคำขอ","No requests yet"))+'</span>')+'</section>';
+}
+/* off-schedule days with a reason that the approver has not looked at */
+function tsToAck(){
+  var me = currentMember();
+  return state.attendance.filter(function(a){
+    if(!me || a.ackBy || !a.reason || a.fixedBy || a.code === me.code || approverOf(a.code) !== me.code) return false;
+    var x = tsCalc(a.code, a.date); return x.done && (x.late > 0 || x.left > 0);
+  });
+}
+function tsApprovalCount(){ return state.requests.filter(canDecide).length + tsToAck().length; }
+function okView(){
+  var me = currentMember(), wait = state.requests.filter(canDecide).sort(newest).reverse(), ack = tsToAck();
+  var rest = state.requests.filter(function(r){ return r.approver === me.code && r.code !== me.code && !canDecide(r); }).sort(newest).slice(0, 30);
+  return '<div class="tripbar"><b>'+esc(sx("รออนุมัติ","Waiting for you"))+'</b><div class="spacer"></div><button class="btn sm" id="ts-order">'+esc(sx("สั่ง / ขอให้ทำงานนอกตาราง","Ask someone to work off schedule"))+'</button></div>'+
+    '<section class="tscard">'+(wait.map(function(r){ return reqCard(r, "ok"); }).join("") || '<span class="hint">'+esc(sx("ไม่มีคำขอรออนุมัติ","Nothing waiting"))+'</span>')+'</section>'+
+    (ack.length ? '<section class="tscard"><b>'+esc(sx("เวลาไม่ตรงตาราง","Off-schedule days"))+'</b><span class="hint">'+esc(sx("ถ้าบริษัทเป็นฝ่ายสั่งเลื่อน ให้บันทึก “บริษัทยกเลิก” ในตารางทีม เพื่อจ่ายเต็ม","If the company moved the hours, record “Company cancels” in the team schedule so they are paid in full"))+'</span>'+ack.map(function(a){
+      var x = tsCalc(a.code, a.date);
+      return '<div class="tsreq">'+tsRow('<b>'+esc(member(a.code).name+" · "+schedDateLabel(a.date))+'</b>', esc(tsHM(x.i)+"–"+tsHM(x.o)))+'<span>'+esc([x.late ? sx("สาย ","late ")+tsDur(x.late) : "", x.left ? sx("ออกก่อน ","left early ")+tsDur(x.left) : "", a.reason].filter(Boolean).join(" · "))+'</span><div class="tsbtns"><button class="btn" data-ack="'+esc(a.code+"_"+a.date)+'">'+esc(sx("รับทราบ","Seen"))+'</button></div></div>'; }).join("")+'</section>' : "")+
+    '<section class="tscard"><b>'+esc(sx("ล่าสุด","Recent"))+'</b>'+(rest.map(function(r){ return reqCard(r, "ok"); }).join("") || '<span class="hint">—</span>')+'</section>';
+}
+
+/* ---- wiring and dialogs ---- */
+function wireTs(){
+  document.querySelectorAll("[data-ts]").forEach(function(b){ b.onclick = function(){ view.tsTab = b.getAttribute("data-ts"); saveView(); render(); }; });
+  if(tsActiveTab() === "team"){ wireSchedule(); return; }
+  function on(id, fn){ var el = document.getElementById(id); if(el) el.onclick = fn; }
+  function each(attr, fn){ document.querySelectorAll("#viewport ["+attr+"]").forEach(function(el){ el.onclick = function(){ fn(el.getAttribute(attr), el); }; }); }
+  /* one press, one write: the button stays off until the answer is in */
+  function once(fn){ return function(v, el){ if(el && el.disabled) return; if(el) el.disabled = true; Promise.resolve(fn(v, el)).then(function(){ render(); }); }; }
+  var me = currentMember(), sel = document.getElementById("sch-month");
+  if(sel) sel.onchange = function(){ view.schedMonth = sel.value; saveView(); render(); };
+  on("sch-retry", function(){ loadSchedules().then(function(){ seedHolidays(); render(); }); });
+  on("ts-in", function(e){ once(punchIn)(null, e.currentTarget); });
+  on("ts-out", function(e){ once(punchOut)(null, e.currentTarget); });
+  on("ts-order", function(){ openReq("ot", {order:true}); });
+  var camp = document.getElementById("ts-camp"); if(camp) camp.ontoggle = function(){ view.tsCamp = camp.open; };
+  each("data-act", once(function(t, el){ return punchAct(t, el.getAttribute("data-mode")); }));
+  each("data-new", function(t){ openReq(t, {}); });
+  each("data-day", function(ds){ openTsDay(ds); });
+  each("data-yes", once(function(id){ return decideRequest(id, true, ""); }));
+  each("data-no", function(id){ openReject(id); });
+  each("data-cyes", once(function(id){ return answerConsent(id, true); }));
+  each("data-cno", once(function(id){ return answerConsent(id, false); }));
+  each("data-wd", once(withdrawRequest));
+  each("data-ack", once(function(k){ var up = {}; up["attendance/"+k+"/ackBy"] = me.code; up["attendance/"+k+"/ackAt"] = TS_NOW; return tsWrite(up); }));
+  wireDay(document.getElementById("viewport"));
+}
+/* the buttons dayDetail() draws, wherever it is drawn */
+function wireDay(root){
+  var me = currentMember();
+  function each(attr, fn){ root.querySelectorAll("["+attr+"]").forEach(function(el){ el.onclick = function(){ fn(el.getAttribute(attr)); }; }); }
+  each("data-over", function(ds){
+    var x = tsCalc(me.code, ds), v = x.after[x.after.length-1], off = x.c && ["o","h","s"].indexOf(x.c.t) >= 0;
+    openReq(off ? "holiday" : "ot", {date:ds, from:tsHM(v[0]).slice(0,5), to:tsHM(v[1]).slice(0,5)});
+  });
+  each("data-nowork", function(ds){ var up = {}; up["attendance/"+me.code+"_"+ds+"/noWork"] = true; closeModal(); tsWrite(up); });
+  each("data-early", function(ds){ var x = tsCalc(me.code, ds); openReq("early", {date:ds, from:tsHM(x.i).slice(0,5), to:x.c.s}); });
+  each("data-fix", function(ds){ openReq("fix", {date:ds}); });
+  each("data-brk", openBreaks);
+  each("data-reason", openReason);
+}
+function openTsDay(ds){
+  var me = currentMember(), c = tsShift(me.code, ds), a = attOf(me.code, ds), r = state.requests.filter(function(q){ return q.code === me.code && q.date <= ds && (q.dateTo||q.date) >= ds && q.status !== "cancelled"; });
+  var d = modal(schedDateLabel(ds), '<p style="margin:0">'+esc(schedPublished(ds.slice(0,7)) ? schedCellText(c) : sx("ยังไม่ประกาศตาราง","Schedule not published"))+(holidayName(ds) ? " · "+esc(holidayName(ds)) : "")+(c && c.note ? " · "+esc(c.note) : "")+'</p>'+
+    dayDetail(me.code, ds, true)+r.map(function(q){ return '<section class="tscard">'+reqCard(q, "")+'</section>'; }).join("")+
+    (ds >= SCHED_START && ds <= tsToday() && !(a && a.out) && !(a && tsOpen(me.code) === a) ? '<button class="btn" data-fix="'+ds+'">'+esc(sx("ขอบันทึก/แก้เวลาของวันนี้","Request a time entry for this day"))+'</button>' : ""),
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("close"))+'</button>');
+  document.getElementById("m-cancel").onclick = closeModal;
+  wireDay(d);
+}
+function askText(title, label, okLabel, fn, extra){
+  modal(title, (extra||"")+'<div class="field"><label for="ts-txt">'+esc(label)+'</label><textarea id="ts-txt"></textarea></div><span class="scherr" id="sc-err" role="alert"></span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(okLabel)+'</button>');
+  document.getElementById("m-cancel").onclick = closeModal;
+  var ok = document.getElementById("m-ok");
+  ok.onclick = async function(){
+    var v = document.getElementById("ts-txt").value.trim();
+    if(!v) return schedShowErr(sx("ต้องกรอกเหตุผล","A reason is required"));
+    ok.disabled = true;
+    if(await fn(v)){ closeModal(); render(); } else ok.disabled = false;
+  };
+}
+function openReject(id){ askText(sx("ไม่อนุมัติ","Reject"), sx("เหตุผล (จำเป็น)","Reason (required)"), sx("ไม่อนุมัติ","Reject"), function(v){ return decideRequest(id, false, v); }); }
+function openReason(ds){
+  var me = currentMember();
+  askText(schedDateLabel(ds), sx("เหตุผลที่เวลาไม่ตรงตาราง","Why the time differs from the schedule"), tr("save_btn"), function(v){ var up = {}; up["attendance/"+me.code+"_"+ds+"/reason"] = v; return tsWrite(up); },
+    '<span class="hint">'+esc(sx("ผู้อนุมัติ: ","Approver: ")+member(approverOf(me.code)).name)+'</span>');
+}
+function openBreaks(ds){
+  var me = currentMember(), x = tsCalc(me.code, ds), cur = x.brk.ivs;
+  function row(v){ return '<div class="tsbrk"><input type="time" data-bs value="'+(v?tsHM(v[0]).slice(0,5):"")+'" aria-label="'+esc(sx("พักตั้งแต่","Break from"))+'"><span>–</span><input type="time" data-be value="'+(v?tsHM(v[1]).slice(0,5):"")+'" aria-label="'+esc(sx("ถึง","to"))+'"><button type="button" class="iconbtn" data-bx style="opacity:1" aria-label="'+esc(sx("ลบ","Remove"))+'">&#10005;</button></div>'; }
+  modal(sx("เวลาพักจริง · ","Actual breaks · ")+schedDateLabel(ds), '<div id="ts-brks" class="schhols">'+cur.map(row).join("")+'</div><button type="button" class="btn sm" id="ts-badd" style="align-self:flex-start">+ '+esc(sx("เพิ่มช่วงพัก","Add a break"))+'</button><span class="hint">'+esc(sx("ลบทุกแถว = ไม่ได้พักเลย","No rows = no break taken"))+'</span><span class="scherr" id="sc-err" role="alert"></span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(tr("save_btn"))+'</button>');
+  var box = document.getElementById("ts-brks");
+  box.onclick = function(e){ var b = e.target.closest("[data-bx]"); if(b) b.parentNode.remove(); };
+  document.getElementById("ts-badd").onclick = function(){ box.insertAdjacentHTML("beforeend", row(null)); };
+  document.getElementById("m-cancel").onclick = closeModal;
+  document.getElementById("m-ok").onclick = async function(){
+    if(ds !== tsToday()) return schedShowErr(sx("แก้ย้อนหลังต้องส่งคำขอ","Past days need a request"));
+    var list = [], bad = false;
+    [].slice.call(box.children).forEach(function(r){
+      var b = {s:r.querySelector("[data-bs]").value, e:r.querySelector("[data-be]").value}, v = hmIv(b.s, b.e);
+      if(!v || v[0] < x.i || v[1] > x.o) bad = true; else list.push(b);
+    });
+    if(list.length > 4) return schedShowErr(sx("บันทึกได้ไม่เกิน 4 ช่วงพัก","At most 4 breaks"));
+    if(bad) return schedShowErr(sx("เวลาพักต้องครบและอยู่ระหว่างเวลาเข้า–ออกงาน","Breaks must be complete and inside your clocked time"));
+    var up = {}, p = "attendance/"+me.code+"_"+ds+"/";
+    up[p+"breaks"] = list.length ? list : null; up[p+"breakNone"] = list.length ? null : true;
+    if(await tsWrite(up)){ closeModal(); render(); }
+  };
+}
+function openReq(type, pre){
+  var me = currentMember(), today = tsToday() < SCHED_START ? SCHED_START : tsToday(), order = !!pre.order;
+  function inp(id, label, t, v, more){ return '<div class="field" id="'+id+'-f"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" type="'+t+'" value="'+esc(v||"")+'" '+(more||"")+'></div>'; }
+  var types = order ? TS_WORK_TYPES : null, isLeave = type === "leave", isFix = type === "fix", isOut = type === "outside";
+  var att = isFix && pre.date ? attOf(me.code, pre.date) : null, sh = isFix && pre.date ? tsShift(me.code, pre.date) : null;
+  if(isFix && !pre.from){
+    pre.from = att && att.in ? tsHM(tsMin(att.in, pre.date)).slice(0,5) : (sh && sh.s) || "";
+    pre.to = att && att.out ? tsHM(tsMin(att.out, pre.date)).slice(0,5) : (sh && sh.e) || "";
+  }
+  modal(order ? sx("สั่ง / ขอให้ทำงานนอกตาราง","Ask someone to work off schedule") : sx(REQ_TYPES[type].th, REQ_TYPES[type].en),
+    (order ? '<div class="grid2"><div class="field"><label for="rq-who">'+esc(sx("พนักงาน","Person"))+'</label><select id="rq-who">'+state.team.filter(function(m){ return m.code !== me.code; }).map(function(m){ return '<option value="'+esc(m.code)+'">'+esc(m.name)+'</option>'; }).join("")+'</select></div>'+
+      '<div class="field"><label for="rq-type">'+esc(sx("ประเภท","Kind"))+'</label><select id="rq-type">'+types.map(function(t){ return '<option value="'+t+'"'+(t===type?" selected":"")+'>'+esc(sx(REQ_TYPES[t].th, REQ_TYPES[t].en))+'</option>'; }).join("")+'</select></div></div><span class="hint">'+esc(sx("OT และงานวันหยุดจะมีผลเมื่อพนักงานกดยินยอม · คำสั่งให้มาก่อนเวลามีผลทันที","OT and day-off work take effect once the employee agrees; an order to start early takes effect at once"))+'</span>' : "")+
+    (isLeave ? '<div class="field"><label for="rq-leave">'+esc(sx("ประเภทการลา","Kind of leave"))+'</label><select id="rq-leave"><option value="">—</option>'+Object.keys(LEAVE_KINDS).map(function(k){ return '<option value="'+k+'">'+esc(leaveLabel(k))+'</option>'; }).join("")+'</select></div>' : "")+
+    '<div class="'+(isLeave ? "grid2" : "grid3e")+'">'+inp("rq-date", isLeave ? sx("ตั้งแต่","From") : sx("วันที่","Date"), "date", pre.date||today, 'min="'+SCHED_START+'"'+(isFix ? ' max="'+tsToday()+'"' : ""))+
+      (isLeave ? inp("rq-dateto", sx("ถึง","Through"), "date", pre.date||today, 'min="'+SCHED_START+'"') : inp("rq-from", isFix ? sx("เวลาเข้างาน","Clock in") : sx("เวลาเริ่ม","From"), "time", pre.from)+inp("rq-to", isFix ? sx("เวลาออกงาน","Clock out") : sx("เวลาสิ้นสุด","To"), "time", pre.to))+'</div>'+
+    (isFix ? '<div class="grid2">'+inp("rq-bs", sx("พักตั้งแต่ (ถ้าไม่ตรงตาราง)","Break from (if different)"), "time", "")+inp("rq-be", sx("พักถึง","Break to"), "time", "")+'</div>' : "")+
+    (isLeave ? inp("rq-birth", sx("วันคลอด","Date of birth"), "date", "")+'<label class="chk" id="rq-inj-f"><input type="checkbox" id="rq-inj"><span>'+esc(sx("ป่วยจากการทำงาน (ไม่นับรวมโควตา)","Caused by work (outside the quota)"))+'</span></label>' : "")+
+    '<div class="field"><label for="rq-reason">'+esc(isOut ? sx("งานอะไร กับใคร (จำเป็น)","What work, for whom (required)") : sx("เหตุผล (จำเป็น)","Reason (required)"))+'</label><textarea id="rq-reason"></textarea></div>'+
+    (!isLeave && !isFix && !isOut ? inp("rq-detail", HOURS_APPROVERS.indexOf(me.code) >= 0 && !order ? sx("เรื่องหรือลูกค้าที่เกี่ยวข้อง (จำเป็น)","Subject or client (required)") : sx("เรื่องหรือลูกค้าที่เกี่ยวข้อง","Subject or client"), "text", "") : "")+
+    (isLeave || isFix ? inp("rq-ev", sx("เอกสาร / หลักฐาน (ลิงก์หรือข้อความ)","Document / evidence (link or text)"), "text", "") : "")+
+    '<span class="hint" id="rq-info"></span><span class="scherr" id="sc-err" role="alert"></span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(order ? sx("ส่ง","Send") : sx("ส่งคำขอ","Send request"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  function val(id){ var e = el(id); return e ? e.value : ""; }
+  function read(){ return {type:order ? val("rq-type") : type, order:order, code:order ? val("rq-who") : me.code, date:val("rq-date"), dateTo:val("rq-dateto"), from:val("rq-from"), to:val("rq-to"), bs:val("rq-bs"), be:val("rq-be"),
+    leave:val("rq-leave"), birthDate:val("rq-birth"), workInjury:!!(el("rq-inj") && el("rq-inj").checked), reason:val("rq-reason"), detail:val("rq-detail"), evidence:val("rq-ev")}; }
+  function sync(){
+    var q = read(), info = [];
+    if(isLeave){
+      var k = LEAVE_KINDS[q.leave] || {};
+      el("rq-birth-f").style.display = k.birth ? "" : "none"; el("rq-inj-f").style.display = q.leave === "sick" ? "" : "none";
+      if(q.leave && parse(q.date) && parse(q.dateTo) && q.dateTo >= q.date) info = leaveNotes(q);
+    }else if(isOut && parse(q.date) && diffDays(parse(tsToday()), parse(q.date)) < OUTSIDE_NOTICE) info.push(sx("แจ้งล่วงหน้าไม่ถึง 14 วัน จะบันทึกไว้ว่าแจ้งช้า","Under 14 days' notice: it will be marked as late"));
+    if(!order) info.push(sx("ส่งถึง ","Goes to ")+member(approverOf(me.code)).name);
+    var c = parse(q.date) && tsShift(q.code, q.date);
+    if(!isLeave && c) info.push(sx("ตารางวันนั้น: ","Schedule that day: ")+schedCellText(c));
+    if(isOut && schedHasTime(c) && hmIv(q.from, q.to) && ivSum(ivAnd([hmIv(q.from, q.to)], [hmIv(c.s, c.e)]))) info.push(sx("ชนกับตารางที่ประกาศแล้ว","Clashes with the published schedule"));
+    el("rq-info").textContent = info.join(" · ");
+  }
+  document.querySelectorAll("#scrim input,#scrim select").forEach(function(e){ e.addEventListener("change", sync); });
+  if(isLeave) el("rq-date").addEventListener("change", function(){ if(val("rq-dateto") < val("rq-date")){ el("rq-dateto").value = val("rq-date"); sync(); } });
+  sync();
+  el("m-cancel").onclick = closeModal;
+  el("m-ok").onclick = async function(){
+    var p = reqPlan(read());
+    if(p.err) return schedShowErr(p.err);
+    el("m-ok").disabled = true;
+    var up = {}; up["requests/"+p.rec.id] = p.rec;
+    if(await tsWrite(up)){ closeModal(); schedToast(sx("ส่งแล้ว","Sent")); render(); }
+    else if(el("m-ok")) el("m-ok").disabled = false;
+  };
+}
+/* keep the running clock honest without redrawing the page under anyone */
+setInterval(function(){
+  var e = document.getElementById("ts-elapsed"), k = document.getElementById("ts-clock");
+  if(e){ var s = +e.getAttribute("data-in"), d = tsDate(s); e.textContent = tsDur(Math.max(0, tsMin(tsNow(), d) - tsMin(s, d))); }
+  if(k) k.textContent = tsHM(tsMin(tsNow(), tsToday()));
+}, 10000);
 
 /* ============ work-hours summary ============ */
 /* Every hour entry in the workspace, flattened with the task, project and
@@ -6410,6 +7166,8 @@ function openTeam(){
       '<input class="email" type="email" data-te="'+i+'" value="'+esc(m.email||"")+'" '+
         'placeholder="'+esc(tr("email_ph"))+'" aria-label="'+esc(tr("email_aria"))+'">'+
       /* claim-form details: optional, only read by the travel claim export */
+      (isManager() ? '<label class="fullname hint">'+esc(sx("ผู้อนุมัติ ","Approver "))+'<select data-ta="'+i+'">'+HOURS_APPROVERS.filter(function(x){ return x !== m.code; }).map(function(x){
+        return '<option value="'+x+'"'+(x===approverOf(m.code)?" selected":"")+'>'+esc(member(x).name)+'</option>'; }).join("")+'</select></label>' : '')+
       '<input class="fullname" data-tf="'+i+'" value="'+esc(ci.fullName)+'" '+
         'placeholder="'+esc(tr("claim_full_ph"))+'" aria-label="'+esc(tr("claim_full_aria"))+'">'+
       '<div class="bank">'+
@@ -6433,6 +7191,10 @@ function openTeam(){
       var n = document.querySelector('[data-tn="'+i+'"]').value.trim();
       var k = document.querySelector('[data-tk="'+i+'"]').value;
       var em = document.querySelector('[data-te="'+i+'"]').value.trim();
+      if(c && c !== m.code && state.attendance.concat(state.requests).some(function(x){ return x.code === m.code; })){
+        schedToast(sx("เปลี่ยนรหัสของ "+m.name+" ไม่ได้ เพราะมีประวัติลงเวลาหรือคำขอแล้ว", "The code for "+m.name+" cannot change: it already has time records or requests"));
+        c = m.code;
+      }
       if(c && c !== m.code){
         var old = m.code;
         state.boards.forEach(function(b){ b.sections.forEach(function(s){ s.tasks.forEach(function(t){
@@ -6443,11 +7205,14 @@ function openTeam(){
           if(x.publishedBy === old) x.publishedBy = c;
           Object.keys(x.log).forEach(function(k){ var l = x.log[k]; if(l.code === old) l.code = c; if(l.by === old) l.by = c; });
         });
+        state.team.forEach(function(x){ if(x.approver === old) x.approver = c; });
         m.code = c;
       }
       if(n) m.name = n;
       m.color = k;
       m.email = em;
+      var ap = document.querySelector('[data-ta="'+i+'"]');
+      if(ap && ap.value && ap.value !== m.code) m.approver = ap.value;
       m.fullName = document.querySelector('[data-tf="'+i+'"]').value.trim();
       m.bankAccount = document.querySelector('[data-tba="'+i+'"]').value.trim();
       m.bankNo = document.querySelector('[data-tbn="'+i+'"]').value.trim();
@@ -7602,7 +8367,7 @@ async function boot(){
   render();
   setSave(fbDb ? "saved" : "unconfigured");
   if(fbDb) subscribeRealtime();
-  if(loadedRemote){ runMigrations(); seedHolidays(); }
+  if(loadedRemote){ runMigrations(); seedHolidays(); if(backfillApprovers()) touch(); }
 }
 boot();
 

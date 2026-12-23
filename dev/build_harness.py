@@ -31,7 +31,8 @@ hook = '''window.__dbg = {
   buildIcs: buildIcs, loadGcal: loadGcal, board: board, applyAutoStatuses: applyAutoStatuses,
   applyRestore: applyRestore, downloadBackup: downloadBackup, hoursTotal: hoursTotal, allHourEntries: allHourEntries,
   schedCheck: schedCheck, schedErrors: schedErrors, schedPlanChange: schedPlanChange, schedApplyChange: schedApplyChange, schedCell: schedCell, schedPut: schedPut, schedOf: schedOf, schedFillGantt: schedFillGantt, schedFillBlank: schedFillBlank, schedAccess: function(){ return schedAccess; }, holidayName: holidayName,
-  resetForReboot: function(){ state = null; remoteRecs = {}; pendingWrites = {}; tripsLoaded = {}; tripsIndex = {}; archiveLoaded = false; listenersOn = false; }
+  tsCalc: tsCalc, reqPlan: reqPlan, tsWrite: tsWrite, decideRequest: decideRequest, answerConsent: answerConsent, punchIn: punchIn, punchOut: punchOut, punchAct: punchAct, leaveDays: leaveDays, leaveUsed: leaveUsed, leaveNotes: leaveNotes, approverOf: approverOf, tsTodo: tsTodo, tsToday: tsToday,
+  resetForReboot: function(){ state = null; schedAccess = "loading"; tsAccess = "loading"; remoteRecs = {}; pendingWrites = {}; tripsLoaded = {}; tripsIndex = {}; archiveLoaded = false; listenersOn = false; }
 };
 '''
 anchor = 'boot();\n\n})();'

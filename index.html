@@ -5359,14 +5359,14 @@ function clockView(){
   var html = tsOnline ? "" : '<section class="tscard warn">'+esc(sx("ไม่มีอินเทอร์เน็ต ลงเวลายังไม่ได้","You are offline, clocking is unavailable"))+'</section>';
   html += '<section class="tscard"><div class="tsrow"><span class="hint">'+esc(schedDateLabel(ds))+'</span><span class="schchip">'+esc(lv ? sx("ลา","Leave") : c ? schedTypeLabel(c.t) : sx("ยังไม่ประกาศตาราง","No published schedule"))+'</span></div>'+
     (c && c.sec && projectLabel(c.sec) ? '<b class="tsproj">'+esc(projectLabel(c.sec))+'</b>' : '')+(hol ? '<span>'+esc(hol)+'</span>' : '')+
-    (schedHasTime(c) ? '<span class="tsmono">'+esc(c.s+" – "+c.e+" · "+sx("พัก","break")+" "+c.bs+" – "+c.be+" · "+schedH(schedMins(c))+sx(" ชม."," h"))+'</span>' : '')+'</section>';
+    (schedHasTime(c) ? '<span class="tsmono">'+esc(c.s+" – "+c.e+" · "+(c.bs ? sx("พัก","break")+" "+c.bs+" – "+c.be : sx("ไม่มีพัก","no break"))+" · "+schedH(schedMins(c))+sx(" ชม."," h"))+'</span>' : '')+'</section>';
 
   var body;
   if(ds < SCHED_START) body = '<span>'+esc(sx("เริ่มลงเวลาได้วันที่ 1 ม.ค. 2570","Clocking starts on 1 January 2027"))+'</span>';
   else if(open){
     body = '<span class="hint">'+esc(sx("เข้างาน ","In at ")+tsHM(tsMin(a.in, ds)))+'</span><b class="tsbig" id="ts-elapsed" data-in="'+a.in+'">'+tsDur(Math.max(0, tsMin(tsNow(), ds)-tsMin(a.in, ds)))+'</b>'+
       '<button class="btn tsgo out" id="ts-out"'+(tsOnline?"":" disabled")+'>'+esc(sx("ออกงาน","Clock out"))+'</button>'+
-      '<span class="hint">'+esc(schedHasTime(c) ? sx("ระบบหักเวลาพักตามตารางให้เอง","The scheduled break is taken off for you") : sx("วันนี้ไม่มีเวลาตามตาราง ต้องมีคำขอที่อนุมัติจึงจะคิดเงิน","No scheduled hours today: an approved request is needed for pay"))+'</span>';
+      '<span class="hint">'+esc(schedHasTime(c) ? (c.bs ? sx("ระบบหักเวลาพักตามตารางให้เอง","The scheduled break is taken off for you") : sx("วันนี้ไม่มีเวลาพักตามตาราง ถ้าได้พัก ให้บันทึกเองหลังออกงาน","No break is scheduled today. If you took one, enter it after clocking out")) : sx("วันนี้ไม่มีเวลาตามตาราง ต้องมีคำขอที่อนุมัติจึงจะคิดเงิน","No scheduled hours today: an approved request is needed for pay"))+'</span>';
   }else if(a) body = '<span class="hint">'+esc(sx("ออกงานแล้ว","Clocked out"))+'</span><b class="tsbig">'+esc(tsHM(tsMin(a.in, ds))+" – "+(a.out ? tsHM(tsMin(a.out, ds)) : "?"))+'</b><span>'+esc(sx("ชั่วโมงที่คิดเงิน ","Billable ")+tsDur(x.billed)+(x.pending ? sx(" · รออนุมัติ "," · awaiting approval ")+tsDur(x.pending) : ""))+'</span>'+
       '<span class="hint">'+esc(sx("ทำงานเพิ่มหลังออกงาน ให้ส่งคำขอพร้อมเวลาเริ่มและสิ้นสุด","Worked again later? File a request with the start and end times"))+'</span>';
   else body = '<b class="tsbig" id="ts-clock">'+tsHM(tsMin(tsNow(), ds))+'</b><button class="btn primary tsgo" id="ts-in"'+(tsOnline?"":" disabled")+'>'+esc(sx("เข้างาน","Clock in"))+'</button>'+

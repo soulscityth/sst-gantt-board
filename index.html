@@ -5329,7 +5329,7 @@ function clockView(){
   var html = tsOnline ? "" : '<section class="tscard warn">'+esc(sx("ไม่มีอินเทอร์เน็ต ลงเวลายังไม่ได้","You are offline, clocking is unavailable"))+'</section>';
   html += '<section class="tscard"><div class="tsrow"><span class="hint">'+esc(schedDateLabel(ds))+'</span><span class="schchip">'+esc(lv ? sx("ลา","Leave") : c ? schedTypeLabel(c.t) : sx("ยังไม่ประกาศตาราง","No published schedule"))+'</span></div>'+
     (c && c.sec && projectLabel(c.sec) ? '<b class="tsproj">'+esc(projectLabel(c.sec))+'</b>' : '')+(hol ? '<span>'+esc(hol)+'</span>' : '')+
-    (schedHasTime(c) ? '<span class="tsmono">'+esc(c.s+" – "+c.e+" · "+sx("พัก","break")+" "+c.bs+" – "+c.be+" · "+schedH(schedMins(c))+sx(" ชม."," h"))+'</span>' : '')+'</section>';
+    (schedHasTime(c) ? '<span class="tsmono">'+esc(c.s+" – "+c.e+" · "+(c.bs ? sx("พัก","break")+" "+c.bs+" – "+c.be : sx("ไม่มีพัก","no break"))+" · "+schedH(schedMins(c))+sx(" ชม."," h"))+'</span>' : '')+'</section>';
 
   var body;
   if(ds < SCHED_START) body = '<span>'+esc(sx("เริ่มลงเวลาได้วันที่ 1 ม.ค. 2570","Clocking starts on 1 January 2027"))+'</span>';

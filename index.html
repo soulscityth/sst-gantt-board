@@ -868,6 +868,22 @@ details.tscard{display:block} details.tscard summary{cursor:pointer;color:var(--
 .tsbrk{display:grid;grid-template-columns:1fr 12px 1fr 28px;gap:8px;align-items:center} .tsbrk input{background:var(--surface-2);border:1px solid var(--border);border-radius:7px;padding:6px 8px;min-width:0}
 @media (max-width:640px){ .tsnav{padding:9px 12px} .tsnav button{font-size:13px;padding:7px 13px} .tsnew{grid-template-columns:1fr 1fr} .tscal .schc{height:52px} }
 
+/* ---------- pay periods ---------- */
+.tswrap.pay{max-width:1100px}
+.paysteps,.paycards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px} .paycards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.paystep{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:9px 13px;display:flex;flex-direction:column;gap:2px} .paystep.warn{border-color:var(--s-postponed)} .paystep.done b{color:var(--s-done)}
+.paycards .tscard{gap:2px;text-align:left;align-items:flex-start;color:var(--text)} .paycards .tscard b{font-size:17px} .paycards .total{border-color:var(--accent)}
+.paycards small,.tsbig small{font-size:11px;font-weight:400;color:var(--muted)}
+.paywrap{overflow-x:auto} .paytable{width:100%;border-collapse:collapse;font-size:12.5px} .paytable.wide{min-width:980px}
+.paytable th,.paytable td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:right;vertical-align:top} .paytable th:first-child{text-align:left;font-weight:400}
+.paytable:not(.wide) tbody th,.paytable:not(.wide) td:nth-child(2){white-space:nowrap}
+.paytable thead th{font-size:10.5px;font-weight:600;color:var(--text-2)} .paytable thead th:first-child{font-weight:600}
+.paytable td{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums} .paytable .sum th,.paytable .sum td{font-weight:600}
+.tsmeter{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px} .tsmeter i{grid-column:1/-1;height:6px;border-radius:99px;background:var(--surface-3);overflow:hidden} .tsmeter i b{display:block;height:100%;background:var(--accent)} .tsmeter.over i b{background:var(--danger)}
+#schprint.pay section{break-after:page} #schprint.pay section:last-child{break-after:auto}
+#schprint.pay table{table-layout:auto} #schprint.pay th,#schprint.pay td{height:auto;font-size:8.5pt;padding:2.5pt 4pt;text-align:right} #schprint.pay th:first-child{text-align:left}
+@media (max-width:640px){ .paysteps{grid-template-columns:1fr 1fr} }
+
 /* ---------- phones ----------
    The Gantt stays a desktop thing — it scrolls, and that's enough for a
    glance. The travel and work-hours tabs are what get used on a phone in
@@ -1644,7 +1660,7 @@ var saveState = "connecting";
 /* Per-viewer view state — which board is open, zoom, compact columns.
    Kept in this browser only, so browsing never publishes a new version
    and never collides with a teammate's edits. */
-var view = {activeBoard:null, dayW:24, compact:false, collapsed:{}, lang:"th", showOldDone:false, showDoneProjects:false, tripMonth:"", hoursMonth:"", schedMonth:"", tsTab:"clock"};
+var view = {activeBoard:null, dayW:24, compact:false, collapsed:{}, lang:"th", showOldDone:false, showDoneProjects:false, tripMonth:"", hoursMonth:"", schedMonth:"", tsTab:"clock", payPeriod:""};
 /* tabs that render their own view instead of a Gantt board — they live
    alongside state.boards ids in view.activeBoard, so anything validating
    that value has to accept them too */
@@ -1784,6 +1800,7 @@ function flattenState(st){
   (st.holidays||[]).forEach(function(x){ recs[recPath("holidays", "y"+x.year)] = copyOmit(x, []); });
   (st.attendance||[]).forEach(function(x){ recs[recPath("attendance", x.id)] = copyOmit(x, []); });
   (st.acts||[]).forEach(function(x){ recs[recPath("acts", x.id)] = copyOmit(x, []); });
+  (st.payperiods||[]).forEach(function(x){ recs[recPath("payperiods", x.id)] = copyOmit(x, []); });
   (st.requests||[]).forEach(function(x){ recs[recPath("requests", x.id)] = copyOmit(x, []); });
   return recs;
 }
@@ -1791,11 +1808,11 @@ function flattenState(st){
 /* ---- flat records -> nested state ---- */
 function byOrder(a, b){ return ((a.order||0) - (b.order||0)); }
 function assembleState(recs){
-  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], goals2027:{}};
+  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[], goals2027:{}};
   var meta = recs[recPath("meta")] || {};
   st.activeBoard = meta.activeBoard || ""; st.dayW = meta.dayW || 24; st.migrations = meta.migrations || {};
   st.goals2027 = recs[recPath("goals")] || {};
-  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[]};
+  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[]};
   Object.keys(recs).forEach(function(p){
     var parts = stripRoot(p).split("/");
     var v = recs[p];
@@ -1826,6 +1843,7 @@ function assembleState(recs){
   st.attendance = groups.attendance;
   st.acts = groups.acts;
   st.requests = groups.requests;
+  st.payperiods = groups.payperiods;
   return normalizeState(st);
 }
 
@@ -1946,6 +1964,7 @@ function subscribeRealtime(){
   ["team","boards","sections","tasks","hours","customers","staff","trips_months"].forEach(listenCollection);
   if(schedAccess === "ok") ["schedules","holidays"].forEach(listenCollection);
   if(tsAccess === "ok") ["attendance","acts","requests"].forEach(listenCollection);
+  if(payAccess === "ok") listenCollection("payperiods");
   watchServerClock();
   Object.keys(tripsLoaded).forEach(function(mk){ listenCollection("trips/"+mk); });
   if(archiveLoaded){ listenCollection("archive/tasks"); listenCollection("archive/hours"); }
@@ -2132,7 +2151,7 @@ function patchState(path, obj){
     if(obj) upsertRecord(state.schedules, "month", obj, []); else removeRecord(state.schedules, "month", id);
     normalizeState(state);
   }
-  else if(coll === "attendance" || coll === "acts" || coll === "requests"){
+  else if(coll === "attendance" || coll === "acts" || coll === "requests" || coll === "payperiods"){
     if(obj) upsertRecord(state[coll], "id", obj, []); else removeRecord(state[coll], "id", id);
   }
   else if(coll === "holidays"){
@@ -2291,6 +2310,7 @@ function normalizeState(s){
   s.attendance = s.attendance || [];
   s.acts = s.acts || [];
   s.requests = s.requests || [];
+  s.payperiods = s.payperiods || [];
   s.holidays.forEach(function(x){ if(!x.days || typeof x.days !== "object") x.days = {}; });
   /* named goals2027 historically — now tracks 2026, kept the key so live data isn't migrated */
   s.goals2027 = s.goals2027 || {salesTarget:0, participantsTarget:0, workshopsTarget:0};
@@ -3921,7 +3941,7 @@ async function applyRestore(b){
   if(fbDb){ await ensureArchive(); await ensureAllTripMonths(); }
   /* run the same normalisation a fresh load gets, so an older backup picks
      up every migration (trip routes, hour lists, escaped ledger keys) */
-  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests};
+  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests, payperiods:state.payperiods};
   state = normalizeState(JSON.parse(JSON.stringify(b.board_state)));
   /* a backup from before schedules existed (or one that can't be written
      here) says nothing about them: keep the current ones, log included */
@@ -3929,7 +3949,7 @@ async function applyRestore(b){
   if(!b.board_state.holidays || schedAccess !== "ok") state.holidays = keepSched.holidays;
   /* punches and requests are evidence: a backup carries a copy of them, but
      restoring one never rewrites what is on record */
-  ["attendance","acts","requests"].forEach(function(k){ state[k] = keepSched[k]; });
+  ["attendance","acts","requests","payperiods"].forEach(function(k){ state[k] = keepSched[k]; });
   if(b.gcal_sync && typeof b.gcal_sync === "object"){
     Object.keys(gcal).forEach(function(k){ delete gcal[k]; });
     Object.assign(gcal, JSON.parse(JSON.stringify(b.gcal_sync)));
@@ -4001,12 +4021,13 @@ function schedToast(msg){
 /* ---- loading: separate from loadCore's own result, so a database whose
    rules don't know these paths yet still opens the rest of the board ---- */
 async function loadSchedules(){
-  /* two groups, so rules that cover only the schedule still open it */
+  /* separate groups, so rules that cover only the schedule still open it */
   var got = await Promise.all([
     schedAccess === "ok" ? "ok" : loadSchedGroup(["schedules", "holidays"]),
-    tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "acts", "requests"])
+    tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "acts", "requests"]),
+    payAccess === "ok" ? "ok" : loadSchedGroup(["payperiods"])
   ]);
-  schedAccess = got[0]; tsAccess = got[1];
+  schedAccess = got[0]; tsAccess = got[1]; payAccess = got[2];
 }
 async function loadSchedGroup(cols){
   var res = await Promise.all(cols.map(function(c){ return readOnce(recPath(c)); }));
@@ -4022,7 +4043,7 @@ async function loadSchedGroup(cols){
   if(listenersOn) cols.forEach(listenCollection);
   return "ok";
 }
-function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests)\//.test(stripRoot(p)); }
+function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests|payperiods)\//.test(stripRoot(p)); }
 function schedCanEdit(){ return schedAccess === "ok" && isManager() && !readOnly; }
 function schedSave(){
   clearTimeout(saveTimer);
@@ -4380,6 +4401,7 @@ function schedPlanChange(req){
     ov[key(req.date)] = {t:"n"}; ov[key(req.date2)] = work("w");
     extra.from2 = r2; extra.to2 = ov[key(req.date2)];
   }
+  if(Object.keys(ov).some(function(k){ return tsLocked(k.split("|")[1]); })) return {err:PAY_LOCKED_MSG()};
   var bad = schedNewErrors(ov);
   if(bad.length) return {err:sx("ผิดกติกา: ","Breaks a rule: ")+bad.map(function(x){ return x.msg; }).join(" · ")};
   var me = currentMember();
@@ -4873,6 +4895,7 @@ function backfillApprovers(){
 async function tsWrite(updates){
   if(tsAccess !== "ok" || !fbDb) return false;
   if(!tsOnline){ schedToast(sx("ไม่มีอินเทอร์เน็ต ยังไม่ได้บันทึก กรุณาลองใหม่","You are offline. Nothing was saved, please try again")); return false; }
+  if(Object.keys(updates).some(function(k){ return tsLocked(tsPathDate(k, updates[k])); })){ schedToast(PAY_LOCKED_MSG()); return false; }
   var full = {};
   Object.keys(updates).forEach(function(k){ full[recPath(k)] = updates[k]; });
   try{ await fbDb.ref().update(full); return true; }
@@ -5068,6 +5091,7 @@ function reqPlan(q){
   if(!me) return {err:sx("บัญชีนี้ไม่ได้ผูกกับคนในทีม","This account is not linked to a team member")};
   if(!parse(ds)) return {err:sx("ต้องระบุวันที่","A date is required")};
   if(ds < SCHED_START) return {err:sx("ระบบเริ่มใช้ 1 ม.ค. 2570","The system starts on 1 Jan 2027")};
+  if(tsLocked(ds)) return {err:PAY_LOCKED_MSG()};
   if(!String(q.reason||"").trim()) return {err:sx("ต้องกรอกเหตุผล","A reason is required")};
   var order = !!q.order, appr = order ? me.code : approverOf(code);
   if(order && (!isManager() || code === me.code || TS_WORK_TYPES.indexOf(q.type) < 0)) return {err:sx("สั่งงานให้ตัวเองไม่ได้","You cannot order work for yourself")};
@@ -5150,6 +5174,10 @@ function reqNotes(r){
     var x = tsCalc(r.code, r.date);
     if(x.a && x.a.in) out.push(sx("เวลาจริง ","actual ")+tsHM(tsMin(x.a.in, r.date))+"–"+(x.a.out ? tsHM(tsMin(x.a.out, r.date)) : "…"));
     if(schedHasTime(x.c)) out.push(sx("ตาราง ","schedule ")+x.c.s+"–"+x.c.e);
+    if(r.type !== "fix" && (r.status === "pending" || r.status === "consent")){
+      var wk = payWeek(r.code, r.date).off + ivSum([hmIv(r.from, r.to)]);
+      if(wk > PAY_OFF_MAX) out.push(sx("ถ้าอนุมัติ OT + วันหยุดสัปดาห์นี้อาจถึง ","if approved, OT + day-off work this week could reach ")+tsDur(wk)+" / 36");
+    }
   }
   return out;
 }
@@ -5225,6 +5253,7 @@ function tsTabs(){
   var me = currentMember(), out = [];
   if(me) out.push(["clock", sx("ลงเวลา","Clock")], ["mine", sx("ตารางของฉัน","My schedule")], ["req", sx("คำขอ","Requests"), state.requests.filter(function(r){ return r.code === me.code && r.status === "consent"; }).length]);
   if(me && isManager()) out.push(["ok", sx("อนุมัติ","Approvals"), tsApprovalCount()]);
+  if(me) out.push(["pay", isManager() ? sx("ปิดงวด","Pay period") : sx("สรุปงวด","Pay summary")]);
   out.push(["team", sx("ตารางทีม","Team schedule")]);
   return out;
 }
@@ -5237,10 +5266,11 @@ function tsNav(){
 function tsView(){
   var t = tsActiveTab();
   if(t === "team") return tsNav()+scheduleView();
+  if(t === "pay" && tsAccess === "ok" && payAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+esc(sx("ให้เพิ่มสิทธิ์ v2/payperiods ใน Firebase Rules แล้วกดลองใหม่","Add v2/payperiods to the Firebase Rules, then retry"))+'</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
   if(tsAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+
     esc(tsAccess === "denied" ? sx("ให้เพิ่มสิทธิ์ v2/attendance และ v2/requests ใน Firebase Rules แล้วกดลองใหม่","Add v2/attendance and v2/requests to the Firebase Rules, then retry") : sx("โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่","The data did not load. Check the connection and retry"))+
     '</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
-  return tsNav()+'<div class="viewport" id="viewport"><div class="tswrap">'+{clock:clockView, mine:mineView, req:reqView, ok:okView}[t]()+'</div></div>';
+  return tsNav()+'<div class="viewport" id="viewport"><div class="tswrap'+(t === "pay" && isManager() ? " pay" : "")+'">'+{clock:clockView, mine:mineView, req:reqView, ok:okView, pay:payView}[t]()+'</div></div>';
 }
 function tsRow(l, r, cls){ return '<div class="tsrow '+(cls||"")+'"><span>'+l+'</span><span>'+r+'</span></div>'; }
 function clockView(){
@@ -5269,6 +5299,10 @@ function clockView(){
       '<span class="hint">'+esc(sx("กดเมื่อเปลี่ยนกิจกรรม · เมื่อใช้ปุ่มเหล่านี้ ระบบหักเฉพาะช่วงที่กดพัก · กติกาเวรกลางคืนและการเดินทางจะคิดเมื่อระบบค่ายพร้อม","Press when the activity changes. Only the breaks you log are taken off. Night duty and travel rules apply once the camp module is ready"))+'</span></details>';
   }
   if(a && a.in) html += dayDetail(me.code, ds, true);
+  if(ds >= SCHED_START){
+    var wk = payWeek(me.code, ds), meter = function(l, n, max){ return '<div class="tsmeter'+(n > max ? " over" : "")+'"><span>'+esc(l)+'</span><span class="tsmono">'+tsDur(n)+" / "+(max/60)+'</span><i><b style="width:'+Math.min(100, n/max*100)+'%"></b></i></div>'; };
+    html += '<section class="tscard"><b>'+esc(sx("สัปดาห์นี้","This week"))+'</b>'+meter(sx("ชั่วโมงปกติ","Regular hours"), wk.reg, SCHED_WEEK_MAX)+meter(sx("OT + ทำงานวันหยุด","OT + day-off work"), wk.off, PAY_OFF_MAX)+'</section>';
+  }
 
   /* anything from earlier days still needing an answer from this person */
   var todo = dateRange(SCHED_START > ymd(addDays(parse(tsToday()), -40)) ? SCHED_START : ymd(addDays(parse(tsToday()), -40)), ymd(addDays(parse(tsToday()), -1))).filter(function(d){ return d !== ds && tsTodo(me.code, d); });
@@ -5278,6 +5312,7 @@ function clockView(){
 }
 /* why a past day is unfinished, or "" */
 function tsTodo(code, ds){
+  if(tsLocked(ds)) return "";
   var x = tsCalc(code, ds), fix = state.requests.some(function(r){ return r.type === "fix" && r.code === code && r.date === ds && r.status === "pending"; });
   if(fix) return "";
   if(x.a && x.a.in && !x.a.out) return tsNow() - x.a.in < TS_OPEN_MAX ? "" : sx("ไม่ได้กดออกงาน","no clock-out");
@@ -5397,6 +5432,7 @@ function wireTs(){
   each("data-wd", once(withdrawRequest));
   each("data-ack", once(function(k){ var up = {}; up["attendance/"+k+"/ackBy"] = me.code; up["attendance/"+k+"/ackAt"] = TS_NOW; return tsWrite(up); }));
   wireDay(document.getElementById("viewport"));
+  if(tsActiveTab() === "pay" && payAccess === "ok") wirePay();
 }
 /* the buttons dayDetail() draws, wherever it is drawn */
 function wireDay(root){
@@ -5520,6 +5556,372 @@ setInterval(function(){
   if(e){ var s = +e.getAttribute("data-in"), d = tsDate(s); e.textContent = tsDur(Math.max(0, tsMin(tsNow(), d) - tsMin(s, d))); }
   if(k) k.textContent = tsHM(tsMin(tsNow(), tsToday()));
 }, 10000);
+
+/* ============ pay periods (timesheet phase 3) ============
+   v2/payperiods/{YYYY-MM} = {id, status:"open"|"closed", closedAt, closedBy,
+     snap:{CODE:{lines, days, unpaid, total}},   what was sent to the accountant
+     decide:{key:{min,note,by,at}}, checks:{key:{by,at}}, base:{CODE:{min,...}},
+     log:{id:{id,at,by,kind:"close"|"unlock",reason,total,snap}}}
+   v2/payperiods/lock = {id:"lock", until}: nothing dated on or before `until`
+     may change; the Firebase Rules read the same field.
+
+   A period runs from the 26th to the 25th and is named after the month it is
+   paid in. Everything is kept in minutes; each kind is rounded once, up to the
+   half hour, on the period's total. Where the plan does not say how something
+   is paid, the period cannot close until a director has entered it. */
+var payAccess = "loading";
+var PAY_LINES = [
+  {k:"reg",   rate:200, th:"ปกติ",                          en:"Regular"},
+  {k:"ot",    rate:300, th:"OT 1.5 เท่า",                    en:"Overtime 1.5×"},
+  {k:"off",   rate:400, th:"ทำงานวันหยุดประจำสัปดาห์ 2 เท่า",   en:"Weekly day off 2×"},
+  {k:"holw",  rate:200, th:"ทำงานวันหยุดประเพณี +1 เท่า",      en:"Public holiday worked +1×"},
+  {k:"hot",   rate:600, th:"OT วันหยุด 3 เท่า",               en:"Overtime on a day off 3×"},
+  {k:"hol",   rate:200, th:"ค่าจ้างวันหยุดประเพณี",            en:"Public holiday pay"},
+  {k:"cancel",rate:200, th:"ชั่วโมงที่บริษัทยกเลิก",            en:"Cancelled by the company"},
+  {k:"travel",rate:200, th:"ค่าเดินทางวันหยุด",               en:"Travel on a day off"},   /* phase 4 fills this */
+  {k:"sick",  rate:200, th:"ลาป่วยที่จ่าย",                   en:"Paid sick leave"},
+  {k:"personal",rate:200,th:"ลากิจที่จ่าย",                  en:"Paid personal leave"},
+  {k:"sterile",rate:200, th:"ลาทำหมัน",                     en:"Sterilisation leave"},
+  {k:"lvx",   rate:200, th:"วันลาอื่นที่จ่าย",                 en:"Other paid leave"}
+];
+var PAY_AUTO_LEAVE = ["sick","personal","sterile"];
+var PAY_BASE_UNTIL = "2027-04-01", PAY_OFF_MAX = 2160;    /* 8 h a day counts for the first 3 months; 36 h a week */
+function payLineLabel(l){ return sx(l.th, l.en); }
+function payMoney(n){ return Math.round(n).toLocaleString("en-US"); }
+function payHours(min){ return Math.ceil(min/30 - 1e-9) * 0.5; }
+
+function payPeriodOf(ds){ return +ds.slice(8) >= 26 ? ymd(addDays(parse(ds.slice(0,7)+"-28"), 7)).slice(0,7) : ds.slice(0,7); }
+function payEnd(p){ return p+"-25"; }
+function payStart(p){ var s = ymd(addDays(parse(p+"-01"), -1)).slice(0,7)+"-26"; return s < SCHED_START ? SCHED_START : s; }
+function payDates(p){ return dateRange(payStart(p), payEnd(p)); }
+function payPrev(p){ return ymd(addDays(parse(p+"-01"), -1)).slice(0,7); }
+/* last day of the month, or the business day before it */
+function payDay(p){
+  var d = addDays(parse(ymd(addDays(parse(p+"-28"), 7)).slice(0,7)+"-01"), -1);
+  while(d.getUTCDay() === 0 || d.getUTCDay() === 6 || holidayName(ymd(d))) d = addDays(d, -1);
+  return ymd(d);
+}
+function payLabel(p){ return schedDateLabel(payStart(p))+" – "+schedDateLabel(payEnd(p)); }
+function payRec(p){ var r = state.payperiods.filter(function(x){ return x.id === p; })[0] || {}; return Object.assign({}, r, {id:p, status:r.status||"open", decide:r.decide||{}, checks:r.checks||{}, base:r.base||{}, log:r.log||{}}); }
+function payClosed(p){ return payRec(p).status === "closed"; }
+function payLockUntil(){ var l = state.payperiods.filter(function(x){ return x.id === "lock"; })[0]; return (l && l.until) || ""; }
+function tsLocked(ds){ return !!ds && ds <= payLockUntil(); }
+var PAY_LOCKED_MSG = function(){ return sx("งวดนี้ปิดแล้ว แก้ไขไม่ได้ ต้องให้ผู้อนุมัติปลดล็อกงวดก่อน","This pay period is closed. A director has to unlock it first"); };
+/* the date a tsWrite() path is about, "" when it has none */
+function tsPathDate(path, v){
+  var s = path.split("/");
+  if(s[0] === "attendance") return s[1].slice(-10);
+  if(s[0] !== "requests" && s[0] !== "acts") return "";
+  if(v && typeof v === "object" && v.date) return v.date;
+  var r = state[s[0]].filter(function(x){ return x.id === s[1]; })[0];
+  return r ? r.date : "";
+}
+
+/* minutes worked on one day, by rate. The 8 hours are counted over the whole
+   day, whatever the scheduled finish was. */
+function payWork(code, ds){
+  var x = tsCalc(code, ds), t = x.c ? x.c.t : "", first = Math.min(x.billed, SCHED_DAY_MAX), rest = x.billed - first, m = {};
+  if(t === "o"){ m.off = first; m.hot = rest; }
+  else if(t === "h" || t === "s"){ m.holw = first; m.hot = rest; }
+  else { m.reg = first; m.ot = rest; }
+  return {m:m, x:x};
+}
+function payWeek(code, ds){
+  var out = {reg:0, off:0};
+  schedWeek(ds).forEach(function(d){ if(d < SCHED_START) return; var m = payWork(code, d).m; out.reg += m.reg||0; out.off += (m.ot||0)+(m.off||0)+(m.holw||0)+(m.hot||0); });
+  return out;
+}
+/* which leave days are inside the yearly paid quota, counted in date order:
+   {date: {kind, paid, id}} */
+function payLeaveMap(code){
+  var out = {}, used = {};
+  state.requests.filter(function(r){ return r.type === "leave" && r.status === "approved" && r.code === code; })
+    .sort(function(a, b){ return a.date < b.date ? -1 : 1; }).forEach(function(r){
+      var k = LEAVE_KINDS[r.leave] || {}, auto = PAY_AUTO_LEAVE.indexOf(r.leave) >= 0 && !r.workInjury;
+      dateRange(r.date, r.dateTo||r.date).forEach(function(ds){
+        if(auto){
+          var c = tsShift(code, ds), key = r.leave+ds.slice(0,4);
+          if(!c || c.t !== "w") return;
+          used[key] = (used[key]||0) + 1;
+          out[ds] = {kind:r.leave, id:r.id, how:!k.paidMax || used[key] <= k.paidMax ? "paid" : "unpaid"};
+        }
+        else out[ds] = {kind:r.leave, id:r.id, how:k.unpaid ? "unpaid" : "decide"};
+      });
+    });
+  return out;
+}
+/* regular minutes ÷ days worked over the 3 calendar months before `p`; shown
+   as a reference only, a director enters the figure that is used */
+function payAverage(code, p){
+  var end = p+"-01", start = ymd(addDays(parse(payPrev(payPrev(payPrev(p)))+"-01"), 0)), sum = 0, n = 0;
+  dateRange(start < SCHED_START ? SCHED_START : start, ymd(addDays(parse(end), -1))).forEach(function(ds){ var r = payWork(code, ds).m.reg||0; if(r){ sum += r; n++; } });
+  return n ? Math.round(sum/n) : 0;
+}
+
+/* one person's period: {lines:{k:{min,h,baht}}, days:{dYYYY-MM-DD:{..}},
+   unpaid:{kind:days}, total, issues:[{key,how,code,date,msg}]}
+   how: "block" = has to be fixed at its source · "decide" = a director enters
+   the hours · "base" = a director enters the day length · "check" = a director
+   confirms having looked */
+function payCalc(code, p){
+  var rec = payRec(p), today = tsToday(), dates = payDates(p), sum = {}, days = {}, unpaid = {}, issues = [], leave = payLeaveMap(code), asked = {}, needBase = false;
+  var name = member(code).name;
+  function issue(how, key, ds, msg, more){ issues.push(Object.assign({how:how, key:key, code:code, date:ds, msg:msg}, more||{})); }
+  function add(ds, k, min){ if(!min) return; sum[k] = (sum[k]||0) + min; var d = days["d"+ds] = days["d"+ds] || {}; d[k] = (d[k]||0) + min; }
+  function decided(key, ds, msg, line){
+    if(asked[key]) return; asked[key] = 1;
+    var v = rec.decide[key];
+    if(v) add(ds, line, v.min);
+    issue("decide", key, ds, msg, {done:!!v, val:v});
+  }
+  function base(ds){
+    if(ds < PAY_BASE_UNTIL) return SCHED_DAY_MAX;
+    needBase = true;
+    return rec.base[code] ? rec.base[code].min : 0;
+  }
+  dates.forEach(function(ds){
+    var w = payWork(code, ds), x = w.x, a = x.a, c = x.c, lv = leave[ds], past = ds < today;
+    Object.keys(w.m).forEach(function(k){ add(ds, k, w.m[k]); });
+    if(a && a.in){ var d = days["d"+ds] = days["d"+ds] || {}; d.in = a.in; if(a.out) d.out = a.out; }
+    if(c && (c.t === "h" || c.t === "s")) add(ds, "hol", base(ds));
+    if(lv){
+      var worked = x.billed > 0;
+      if(lv.how === "unpaid") unpaid[lv.kind] = (unpaid[lv.kind]||0) + 1;
+      else if(lv.how === "decide") decided("lv_"+lv.id, ds, leaveLabel(lv.kind)+sx(": แผนยังไม่ระบุวิธีคิดค่าจ้าง ให้กรอกชั่วโมงที่จ่ายรวมของงวดนี้",": the plan does not say how this is paid, enter the total hours to pay this period"), "lvx");
+      else if(worked) decided("lw_"+code+"_"+ds, ds, leaveLabel(lv.kind)+sx(": วันนี้มีทั้งวันลาและชั่วโมงทำงาน ให้กรอกชั่วโมงลาที่จ่าย",": this day has both leave and work, enter the leave hours to pay"), lv.kind);
+      else add(ds, lv.kind, schedMins(c));
+    }
+    if(a && a.in && !a.out) issue("block", "out_"+code+"_"+ds, ds, sx("ไม่ได้กดออกงาน ต้องส่งคำขอแก้เวลา","no clock-out, needs a correction request"));
+    if(past && !a && !lv && c && c.t === "w" && !x.billed) issue("check", "abs_"+code+"_"+ds, ds, sx("ไม่ได้ลงเวลา จะไม่ได้ค่าจ้างวันนี้","no time recorded, the day will be unpaid"));
+    if(x.uncovered) issue("check", "unc_"+code+"_"+ds+"_"+x.uncovered, ds, sx("ทำงานนอกตาราง "+tsDur(x.uncovered)+" ชม. ที่ไม่มีคำขออนุมัติ จะไม่ได้ค่าจ้างส่วนนี้", tsDur(x.uncovered)+" h outside the schedule with no approved request, will be unpaid"));
+    if(x.needReason) issue("check", "why_"+code+"_"+ds, ds, sx("เวลาไม่ตรงตารางและยังไม่มีเหตุผล","off schedule with no reason given"));
+    else if(x.done && (x.late || x.left) && !a.ackBy && !a.fixedBy) issue("block", "ack_"+code+"_"+ds, ds, sx("เวลาไม่ตรงตาราง รอ ","off schedule, waiting for ")+member(approverOf(code)).name+sx(" รับทราบในหน้าอนุมัติ"," to look at it under Approvals"));
+    var acts = tsActs(code, ds), brk = x.done ? ivSum(ivAnd([[x.i, x.o]], x.brk.ivs)) : 0;
+    if(brk > 120 || acts.some(function(t){ return t.t === "night" || t.t === "travel"; })) issue("check", "camp_"+code+"_"+ds, ds, sx("มีเวร/เดินทาง หรือพักเกิน 2 ชม. ระบบยังไม่คิดตามกติกาค่าย ให้ตรวจชั่วโมงเอง","night duty, travel or over 2 h of breaks: camp rules are not applied yet, check the hours yourself"));
+  });
+  /* hours the company called off, from the schedule's own log */
+  state.schedules.forEach(function(s){ Object.keys(s.log||{}).forEach(function(id){
+    var l = s.log[id];
+    if(l.kind !== "cancel" || l.code !== code || dates.indexOf(l.date) < 0) return;
+    if(!l.from || l.from.t !== "w"){ decided("cx_"+id, l.date, sx("บริษัทยกเลิกงานในวันหยุด แผนไม่ได้ระบุอัตรา ให้กรอกชั่วโมงที่จ่าย (คิดที่ 200 บาท)","the company cancelled work on a day off, the plan gives no rate: enter the hours to pay (at 200)"), "cancel"); return; }
+    add(l.date, "cancel", l.cancelMin||0);
+    if(!schedHasTime(tsShift(code, l.date)) && payWork(code, l.date).x.billed) issue("check", "cxw_"+id, l.date, sx("บริษัทยกเลิกทั้งวัน แต่มีชั่วโมงทำงานด้วย ระบบจ่ายทั้งสองส่วน","the company cancelled the day but hours were worked: both are paid"));
+  }); });
+  if(needBase) issue("base", "base_"+code, dates[0], sx("ฐานชั่วโมงต่อวัน (ใช้กับวันหยุดประเพณี) หลัง 3 เดือนแรกต้องยืนยัน","the day length used for public holidays has to be confirmed after the first 3 months"), {done:!!rec.base[code], val:rec.base[code]});
+  state.requests.forEach(function(r){
+    if(r.code !== code || r.type === "outside" || (r.status !== "pending" && r.status !== "consent") || r.date > payEnd(p) || (r.dateTo||r.date) < dates[0]) return;
+    issue("block", "req_"+r.id, r.date, reqLabel(r)+" · "+reqStatus(r)+" · "+member(r.status === "consent" ? r.code : r.approver).name);
+  });
+  issues.forEach(function(i){ if(i.how === "check") i.done = !!rec.checks[i.key]; i.name = name; });
+  var lines = {}, total = 0;
+  PAY_LINES.forEach(function(l){ if(sum[l.k]){ var h = payHours(sum[l.k]); lines[l.k] = {min:sum[l.k], h:h, baht:h*l.rate}; total += h*l.rate; } });
+  return {lines:lines, days:days, unpaid:unpaid, total:total, issues:issues};
+}
+/* what the page shows: the stored figures once closed, live ones before */
+function payOf(code, p){
+  var rec = payRec(p);
+  if(rec.status !== "closed") return payCalc(code, p);
+  var s = (rec.snap||{})[code] || {};
+  return {lines:s.lines||{}, days:s.days||{}, unpaid:s.unpaid||{}, total:s.total||0, issues:[]};
+}
+function payCodes(p){ var rec = payRec(p); return rec.status === "closed" ? Object.keys(rec.snap||{}) : state.team.map(function(m){ return m.code; }); }
+function payGrand(p){ return payCodes(p).reduce(function(n, c){ return n + payOf(c, p).total; }, 0); }
+function payIssues(p){
+  var out = [], months = {};
+  payDates(p).forEach(function(d){ months[d.slice(0,7)] = 1; });
+  Object.keys(months).forEach(function(mk){ if(!schedPublished(mk)) out.push({how:"block", key:"pub_"+mk, code:"", name:"", date:mk+"-01", msg:sx("ตารางเดือน ","The schedule for ")+schedMonthLabel(mk)+sx(" ยังไม่ประกาศ"," is not published")}); });
+  state.team.forEach(function(m){ out = out.concat(payCalc(m.code, p).issues); });
+  return out;
+}
+/* weeks touching the period that pass a legal ceiling; a warning, not a stop */
+function payOverWeeks(p){
+  var out = [], seen = {};
+  payDates(p).forEach(function(ds){
+    var mon = ymd(schedMonday(ds)); if(seen[mon]) return; seen[mon] = 1;
+    state.team.forEach(function(m){
+      var w = payWeek(m.code, ds), bits = [];
+      if(w.reg > SCHED_WEEK_MAX) bits.push(sx("ปกติ ","regular ")+tsDur(w.reg)+" / 48");
+      if(w.off > PAY_OFF_MAX) bits.push(sx("OT + วันหยุด ","OT + days off ")+tsDur(w.off)+" / 36");
+      if(bits.length) out.push(m.name+" · "+sx("สัปดาห์ ","week of ")+schedDateLabel(mon)+" · "+bits.join(" · "));
+    });
+  });
+  return out;
+}
+/* why the period cannot be closed right now, or "" */
+function payCloseError(p){
+  if(!isManager()) return sx("เฉพาะผู้อนุมัติ","Directors only");
+  if(payClosed(p)) return sx("งวดนี้ปิดแล้ว","Already closed");
+  if(tsToday() <= payEnd(p)) return sx("ปิดได้ตั้งแต่ ","Can be closed from ")+schedDateLabel(ymd(addDays(parse(payEnd(p)), 1)));
+  if(payStart(p) > SCHED_START && !payClosed(payPrev(p))) return sx("ต้องปิดงวดก่อนหน้าก่อน","Close the previous period first");
+  var n = payIssues(p).filter(function(i){ return !i.done; }).length;
+  return n ? sx("ยังค้าง "+n+" รายการ", n+" item(s) still open") : "";
+}
+async function payWrite(p, vals, lock){
+  if(payAccess !== "ok" || !isManager()) return false;
+  if(!tsOnline){ schedToast(sx("ไม่มีอินเทอร์เน็ต ยังไม่ได้บันทึก กรุณาลองใหม่","You are offline. Nothing was saved, please try again")); return false; }
+  var up = {}; up[recPath("payperiods", p)+"/id"] = p;
+  Object.keys(vals).forEach(function(k){ up[recPath("payperiods", p)+"/"+k] = vals[k]; });
+  if(lock !== undefined){ up[recPath("payperiods", "lock")+"/id"] = "lock"; up[recPath("payperiods", "lock")+"/until"] = lock || null; }
+  try{ await fbDb.ref().update(up); return true; }
+  catch(e){ schedToast(sx("บันทึกไม่สำเร็จ — ตรวจสิทธิ์ v2/payperiods ใน Firebase Rules","Not saved — check v2/payperiods in the Firebase Rules")); return false; }
+}
+async function payClose(p){
+  if(payCloseError(p)) return false;
+  var snap = {}, id = uid("pl"), vals = {};
+  state.team.forEach(function(m){ var c = payCalc(m.code, p); snap[m.code] = {lines:c.lines, days:c.days, unpaid:c.unpaid, total:c.total}; });
+  vals.status = "closed"; vals.closedAt = TS_NOW; vals.closedBy = currentMember().code; vals.snap = snap;
+  vals["log/"+id] = {id:id, at:TS_NOW, by:currentMember().code, kind:"close", total:payGrand(p)};
+  return payWrite(p, vals, payEnd(p));
+}
+async function payUnlock(p, reason){
+  if(!isManager() || !payClosed(p) || payLockUntil() !== payEnd(p) || !String(reason||"").trim()) return false;
+  var rec = payRec(p), id = uid("pl"), prev = payStart(p) > SCHED_START ? payEnd(payPrev(p)) : "", vals = {status:"open", closedAt:null, closedBy:null, snap:null};
+  vals["log/"+id] = {id:id, at:TS_NOW, by:currentMember().code, kind:"unlock", reason:String(reason).trim(), total:payGrand(p), snap:rec.snap||null};
+  return payWrite(p, vals, prev);
+}
+
+/* ---- screens ---- */
+function payPeriods(){
+  var out = [], p = payPeriodOf(SCHED_START), last = payPeriodOf(tsToday() < SCHED_START ? SCHED_START : tsToday());
+  while(p <= last){ out.push(p); p = payPeriodOf(p+"-26"); }
+  return out;
+}
+function activePay(){
+  var all = payPeriods();
+  if(all.indexOf(view.payPeriod) < 0){
+    var open = all.filter(function(p){ return !payClosed(p); });
+    var last = all[all.length-1], before = all[all.length-2];
+    /* until pay day, people want the period about to be paid, not the empty new one */
+    view.payPeriod = isManager() && open.length ? open[0] : before && tsToday() <= payDay(before) ? before : last;
+  }
+  return view.payPeriod;
+}
+function payLinesHtml(r){
+  return '<div class="paywrap"><table class="paytable"><thead><tr><th>'+esc(sx("รายการ","Item"))+'</th><th>'+esc(sx("นาทีจริง","Minutes"))+'</th><th>'+esc(sx("ชม.ที่จ่าย","Paid h"))+'</th><th>'+esc(sx("อัตรา","Rate"))+'</th><th>'+esc(sx("บาท","Baht"))+'</th></tr></thead><tbody>'+
+    PAY_LINES.filter(function(l){ return r.lines[l.k]; }).map(function(l){ var v = r.lines[l.k]; return '<tr><th>'+esc(payLineLabel(l))+'</th><td>'+v.min.toLocaleString("en-US")+'</td><td>'+v.h.toFixed(1)+'</td><td>'+l.rate+'</td><td>'+payMoney(v.baht)+'</td></tr>'; }).join("")+
+    Object.keys(r.unpaid).map(function(k){ return '<tr><th>'+esc(leaveLabel(k)+sx(" · ไม่จ่าย"," · unpaid"))+'</th><td></td><td>'+r.unpaid[k]+' '+esc(sx("วัน","d"))+'</td><td>0</td><td>0</td></tr>'; }).join("")+
+    '<tr class="sum"><th>'+esc(sx("รวม ก่อนหักประกันสังคมและภาษี","Total before social security and tax"))+'</th><td></td><td></td><td></td><td>'+payMoney(r.total)+'</td></tr></tbody></table></div>';
+}
+function payDaysHtml(r){
+  var ks = Object.keys(r.days).sort();
+  return ks.length ? '<div class="paywrap"><table class="paytable"><thead><tr><th>'+esc(sx("วันที่","Date"))+'</th><th>'+esc(sx("เข้า–ออก","In–out"))+'</th><th>'+esc(sx("นาทีที่คิดเงิน","Paid minutes"))+'</th></tr></thead><tbody>'+ks.map(function(k){
+    var d = r.days[k], ds = k.slice(1);
+    return '<tr><th>'+esc(schedDateLabel(ds))+'</th><td>'+esc(d.in ? tsHM(tsMin(d.in, ds))+"–"+(d.out ? tsHM(tsMin(d.out, ds)) : "?") : "–")+'</td><td>'+esc(PAY_LINES.filter(function(l){ return d[l.k]; }).map(function(l){ return payLineLabel(l)+" "+d[l.k]; }).join(" · ") || "0")+'</td></tr>'; }).join("")+'</tbody></table></div>' : "";
+}
+function payView(){
+  var p = activePay(), rec = payRec(p), closed = rec.status === "closed", me = currentMember(), boss = isManager();
+  var bar = '<div class="tripbar"><label class="hint" for="pay-p">'+esc(sx("งวด","Period"))+'</label><select id="pay-p">'+payPeriods().map(function(k){ return '<option value="'+k+'"'+(k===p?" selected":"")+'>'+esc(payLabel(k))+(payClosed(k) ? " ✓" : "")+'</option>'; }).join("")+'</select>'+
+    '<span class="schchip'+(closed?" pub":"")+'">'+esc(closed ? sx("ปิดงวดแล้ว","Closed") : sx("ยังไม่ปิดงวด","Open"))+'</span><div class="spacer"></div>'+
+    (boss ? '<button class="btn sm" id="pay-csv">'+esc(sx("CSV ส่งบัญชี","CSV for the accountant"))+'</button><button class="btn sm" id="pay-print">'+esc(sx("พิมพ์ / PDF รายคน","Print / PDF per person"))+'</button>' : "")+'</div>';
+  if(!boss){
+    var mine = payOf(me.code, p);
+    return bar+'<section class="tscard center"><span class="hint">'+esc(closed ? sx("ยอดที่ปิดงวด","Closed total") : sx("ประมาณการจากข้อมูลถึงวันนี้","Estimate from what is recorded so far"))+'</span><b class="tsbig">'+payMoney(mine.total)+' <small>'+esc(sx("บาท","THB"))+'</small></b><span class="hint">'+esc(sx("ก่อนหักประกันสังคมและภาษี · จ่าย ","before social security and tax · paid on ")+schedDateLabel(payDay(p)))+'</span></section>'+
+      '<section class="tscard">'+payLinesHtml(mine)+'<span class="hint">'+esc(sx("รวมนาทีทั้งงวดแยกประเภท แล้วปัดขึ้นเป็นครึ่งชั่วโมงครั้งเดียว","Minutes are totalled per kind over the period, then rounded up to the half hour once"))+'</span></section>'+
+      '<section class="tscard"><b>'+esc(sx("รายวัน","By day"))+'</b>'+(payDaysHtml(mine) || '<span class="hint">—</span>')+'</section>';
+  }
+  var codes = payCodes(p), rows = codes.map(function(c){ return {code:c, m:member(c), r:payOf(c, p)}; }), grand = rows.reduce(function(n, x){ return n + x.r.total; }, 0);
+  var issues = closed ? [] : payIssues(p), open = issues.filter(function(i){ return !i.done; }), err = payCloseError(p), over = payOverWeeks(p);
+  var cut = tsToday() > payEnd(p), nReq = open.filter(function(i){ return i.key.indexOf("req_") === 0; }).length;
+  function step(done, t, sub, warn){ return '<div class="paystep'+(done?" done":"")+(warn?" warn":"")+'"><b>'+(done?"✓ ":"")+esc(t)+'</b><span class="hint">'+esc(sub)+'</span></div>'; }
+  function row(i){
+    var btn = i.how === "check" ? '<button class="btn sm" data-chk="'+esc(i.key)+'">'+esc(i.done ? sx("ยกเลิกการยืนยัน","Undo") : sx("ตรวจแล้ว","Checked"))+'</button>'
+      : i.how === "decide" || i.how === "base" ? '<button class="btn sm" data-dec="'+esc(i.key)+'">'+esc(i.done ? (i.val.min/60).toLocaleString("en-US",{maximumFractionDigits:2})+sx(" ชม. · แก้"," h · edit") : sx("กรอกชั่วโมง","Enter hours"))+'</button>' : "";
+    return '<div class="tsrow"><span>'+(i.done ? "✓ " : "")+esc([i.name, i.key.indexOf("pub_") ? schedDateLabel(i.date) : "", i.msg].filter(Boolean).join(" · "))+'</span><span>'+btn+'</span></div>';
+  }
+  var logs = Object.keys(rec.log).map(function(k){ return rec.log[k]; }).sort(function(a, b){ return b.at - a.at; });
+  var cols = PAY_LINES.filter(function(l){ return ["sick","personal","sterile","lvx"].indexOf(l.k) < 0; });
+  return bar+'<div class="paysteps">'+step(cut, sx("ตัดรอบ","Cut-off"), schedDateLabel(payEnd(p)))+
+      step(closed || (cut && !nReq), sx("อนุมัติคำขอให้ครบ","Decide every request")+(nReq ? sx(" · ค้าง "," · open ")+nReq : ""), sx("ก่อนปิดงวด","before closing"), nReq > 0)+
+      step(closed, sx("ปิดงวดและส่งบัญชี","Close and send"), closed ? tsStamp(rec.closedAt)+" · "+member(rec.closedBy).name : err || sx("พร้อมปิด","Ready"))+
+      step(false, sx("จ่ายเงิน","Pay day"), schedDateLabel(payDay(p)))+'</div>'+
+    '<div class="paycards">'+rows.map(function(x){ return '<button class="tscard" data-who="'+esc(x.code)+'"><b class="tsmono">'+payMoney(x.r.total)+' <small>'+esc(sx("บาท","THB"))+'</small></b><span class="hint">'+esc(x.m.name)+'</span></button>'; }).join("")+
+      '<div class="tscard total"><b class="tsmono">'+payMoney(grand)+' <small>'+esc(sx("บาท","THB"))+'</small></b><span class="hint">'+esc(sx("รวมทั้งงวด ก่อนหักประกันสังคม/ภาษี","Whole period, before deductions"))+'</span></div></div>'+
+    (issues.length ? '<section class="tscard'+(open.length ? " warn" : "")+'"><b>'+esc(open.length ? sx("ยังค้างก่อนปิดงวด ","Still open before closing: ")+open.length : sx("ตรวจครบแล้ว","All checked"))+'</b>'+open.map(row).join("")+
+      (issues.length > open.length ? '<details><summary>'+esc(sx("ตรวจแล้ว ","Checked: ")+(issues.length-open.length))+'</summary>'+issues.filter(function(i){ return i.done; }).map(row).join("")+'</details>' : "")+'</section>' : "")+
+    (over.length ? '<section class="tscard warn"><b>'+esc(sx("เกินเพดานชั่วโมงต่อสัปดาห์","Over a weekly ceiling"))+'</b>'+over.map(function(t){ return '<span>'+esc(t)+'</span>'; }).join("")+'</section>' : "")+
+    '<div class="paywrap"><table class="paytable wide"><thead><tr><th>'+esc(sx("ผู้ปฏิบัติงาน","Person"))+'</th>'+cols.map(function(l){ return '<th>'+esc(payLineLabel(l))+'<br>'+l.rate+'</th>'; }).join("")+'<th>'+esc(sx("ลาที่จ่าย","Paid leave"))+'<br>200</th><th>'+esc(sx("ลาไม่จ่าย (วัน)","Unpaid leave (days)"))+'</th><th>'+esc(sx("เป็นเงิน (บาท)","Baht"))+'</th></tr></thead><tbody>'+
+      rows.map(function(x){ var lv = ["sick","personal","sterile","lvx"].reduce(function(n, k){ return n + (x.r.lines[k] ? x.r.lines[k].h : 0); }, 0), un = Object.keys(x.r.unpaid).reduce(function(n, k){ return n + x.r.unpaid[k]; }, 0);
+        return '<tr><th><button class="tslink" data-who="'+esc(x.code)+'">'+esc(x.m.name)+'</button></th>'+cols.map(function(l){ var v = x.r.lines[l.k]; return '<td>'+(v ? v.h.toFixed(1) : "–")+'</td>'; }).join("")+'<td>'+(lv ? lv.toFixed(1) : "–")+'</td><td>'+(un||"–")+'</td><td><b>'+payMoney(x.r.total)+'</b></td></tr>'; }).join("")+
+      '<tr class="sum"><th>'+esc(sx("รวมทั้งงวด","Whole period"))+'</th><td colspan="'+(cols.length+2)+'"></td><td>'+payMoney(grand)+'</td></tr></tbody></table></div>'+
+    '<span class="hint">'+esc(sx("ตัวเลข = ชั่วโมงหลังปัดขึ้นเป็น .0/.5 จากนาทีรวมทั้งงวด แยกตามประเภท · นาทีจริงอยู่ในไฟล์ CSV และหน้ารายคน · ค่าเดินทางวันหยุดจะคิดเมื่อระบบค่าย (phase 4) พร้อม","Hours are rounded up to .0/.5 from each kind's total minutes. Raw minutes are in the CSV and per-person view. Travel on a day off waits for the camp module (phase 4)"))+'</span>'+
+    '<div class="tsbtns">'+(closed ? (payLockUntil() === payEnd(p) ? '<button class="btn" id="pay-unlock">'+esc(sx("ปลดล็อกงวด","Unlock the period"))+'</button>' : "") : '<button class="btn primary" id="pay-close"'+(err ? " disabled" : "")+'>'+esc(sx("ปิดงวด","Close the period")+(err ? " · "+err : ""))+'</button>')+'</div>'+
+    (logs.length ? '<section class="tscard"><b>'+esc(sx("ประวัติการปิดงวด","Closing history"))+'</b>'+logs.map(function(l){ return '<span>'+esc(tsStamp(l.at)+" · "+member(l.by).name+" · "+(l.kind === "close" ? sx("ปิดงวด","closed") : sx("ปลดล็อก","unlocked"))+" · "+payMoney(l.total||0)+sx(" บาท"," THB")+(l.reason ? " · "+l.reason : ""))+'</span>'; }).join("")+'</section>' : "");
+}
+function wirePay(){
+  var p = activePay(), me = currentMember();
+  function on(id, fn){ var el = document.getElementById(id); if(el) el.onclick = fn; }
+  function each(attr, fn){ document.querySelectorAll("#viewport ["+attr+"]").forEach(function(el){ el.onclick = function(){ fn(el.getAttribute(attr), el); }; }); }
+  var sel = document.getElementById("pay-p"); if(sel) sel.onchange = function(){ view.payPeriod = sel.value; saveView(); render(); };
+  on("pay-csv", function(){ downloadBlob("timesheet-"+p+(payClosed(p) ? "" : "-draft")+".csv", "\ufeff"+payCsv(p), "text/csv;charset=utf-8"); });
+  on("pay-print", function(){ payPrint(p); });
+  on("pay-close", function(){ openPayClose(p); });
+  on("pay-unlock", function(){ askText(sx("ปลดล็อกงวด ","Unlock ")+payLabel(p), sx("เหตุผล (จำเป็น)","Reason (required)"), sx("ปลดล็อก","Unlock"), function(v){ return payUnlock(p, v); },
+    '<p style="margin:0">'+esc(sx("ข้อมูลในงวดจะแก้ได้อีกครั้ง และต้องปิดงวดใหม่ ยอดเดิมเก็บไว้ในประวัติ","The period becomes editable and has to be closed again. The old figures stay in the history"))+'</p>'); });
+  each("data-who", function(c){
+    var r = payOf(c, p);
+    modal(member(c).name+" · "+payLabel(p), payLinesHtml(r)+payDaysHtml(r), '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("close"))+'</button>');
+    document.getElementById("m-cancel").onclick = closeModal;
+  });
+  each("data-chk", function(key, el){
+    el.disabled = true; var v = {}; v["checks/"+key] = payRec(p).checks[key] ? null : {by:me.code, at:TS_NOW};
+    payWrite(p, v).then(function(){ render(); });
+  });
+  each("data-dec", function(key){ openPayDecide(p, key); });
+}
+function openPayDecide(p, key){
+  var i = payIssues(p).filter(function(x){ return x.key === key; })[0], me = currentMember();
+  if(!i) return;
+  var isBase = i.how === "base", avg = isBase ? payAverage(i.code, p) : 0;
+  modal(i.name+" · "+(isBase ? sx("ฐานชั่วโมงต่อวัน","Hours per day") : schedDateLabel(i.date)), '<p style="margin:0">'+esc(i.msg)+'</p>'+
+    (avg ? '<span class="hint">'+esc(sx("ค่าเฉลี่ยจากระบบ (ชั่วโมงปกติ ÷ วันที่ทำงาน 3 เดือนปฏิทินก่อนหน้า): ","System average (regular hours ÷ days worked, previous 3 calendar months): ")+(avg/60).toFixed(2))+'</span>' : "")+
+    '<div class="field"><label for="pd-h">'+esc(isBase ? sx("ชั่วโมงต่อวัน","Hours per day") : sx("ชั่วโมงที่จ่าย (× 200 บาท)","Hours to pay (× 200 THB)"))+'</label><input id="pd-h" type="number" min="0" step="0.01" inputmode="decimal" value="'+(i.val ? +(i.val.min/60).toFixed(2) : "")+'"></div>'+
+    '<div class="field"><label for="pd-n">'+esc(sx("ที่มาของตัวเลข (จำเป็น)","Where the figure comes from (required)"))+'</label><textarea id="pd-n">'+esc(i.val ? i.val.note : "")+'</textarea></div><span class="scherr" id="sc-err" role="alert"></span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(tr("save_btn"))+'</button>');
+  document.getElementById("m-cancel").onclick = closeModal;
+  document.getElementById("m-ok").onclick = async function(){
+    var raw = document.getElementById("pd-h").value, h = +raw, note = document.getElementById("pd-n").value.trim();
+    if(raw === "" || !(h >= 0) || h > (isBase ? 8 : 300) || (isBase && !h)) return schedShowErr(isBase ? sx("กรอก 0–8 ชั่วโมง","Enter up to 8 hours") : sx("กรอกจำนวนชั่วโมง (0 = ไม่จ่าย)","Enter the hours (0 = unpaid)"));
+    if(!note) return schedShowErr(sx("ต้องกรอกที่มาของตัวเลข","Say where the figure comes from"));
+    var v = {}; v[isBase ? "base/"+i.code : "decide/"+key] = {min:Math.round(h*60), note:note, by:me.code, at:TS_NOW};
+    if(await payWrite(p, v)){ closeModal(); render(); }
+  };
+}
+function openPayClose(p){
+  if(payCloseError(p)) return;
+  modal(sx("ปิดงวด ","Close ")+payLabel(p), '<p style="margin:0">'+esc(sx("ยอดรวม ","Total ")+payMoney(payGrand(p))+sx(" บาท · "," THB · ")+state.team.length+sx(" คน · จ่าย "," people · paid on ")+schedDateLabel(payDay(p)))+'</p>'+
+    '<p style="margin:0">'+esc(sx("หลังปิด จะแก้เวลา คำขอ และตารางของวันในงวดนี้ไม่ได้ จนกว่าจะปลดล็อกพร้อมเหตุผล ระบบไม่ได้ส่งไฟล์ให้บัญชีเอง ต้องกด CSV หรือ PDF แล้วส่งเอง","After closing, times, requests and schedules inside the period cannot change until it is unlocked with a reason. Nothing is sent to the accountant for you: download the CSV or PDF"))+'</p>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("ปิดงวด","Close the period"))+'</button>');
+  document.getElementById("m-cancel").onclick = closeModal;
+  var ok = document.getElementById("m-ok");
+  ok.onclick = async function(){ ok.disabled = true; if(await payClose(p)){ closeModal(); schedToast(sx("ปิดงวดแล้ว","Closed")); render(); } else ok.disabled = false; };
+}
+/* a spreadsheet runs a cell that starts with = + - @, so those are defused */
+function csvCell(v){ var s = String(v == null ? "" : v); if(typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = "'"+s; return /[",\r\n]/.test(s) ? '"'+s.replace(/"/g, '""')+'"' : s; }
+function payCsv(p){
+  var out = [["งวด", payStart(p)+" ถึง "+payEnd(p), "วันจ่าย", payDay(p), payClosed(p) ? "ปิดงวดแล้ว" : "ฉบับร่าง ยังไม่ปิดงวด"], [],
+    ["รหัส","ชื่อ","รายการ","นาทีจริงก่อนปัด","ชั่วโมงที่จ่าย","อัตรา (บาท/ชม.)","จำนวนเงิน (บาท)"]], codes = payCodes(p);
+  codes.forEach(function(c){
+    var r = payOf(c, p), n = member(c).name;
+    PAY_LINES.forEach(function(l){ var v = r.lines[l.k] || {min:0, h:0, baht:0}; out.push([c, n, l.th, v.min, v.h.toFixed(1), l.rate, v.baht]); });
+    Object.keys(r.unpaid).forEach(function(k){ out.push([c, n, LEAVE_KINDS[k].th+" ไม่จ่าย "+r.unpaid[k]+" วัน", "", "", 0, 0]); });
+    out.push([c, n, "ยอดรวมก่อนหักประกันสังคมและภาษี", "", "", "", r.total]);
+  });
+  out.push(["","","รวมทั้งงวด","","","",payGrand(p)], [], ["รายวัน (นาที)"], ["รหัส","ชื่อ","วันที่","เข้า","ออก"].concat(PAY_LINES.map(function(l){ return l.th; })));
+  codes.forEach(function(c){ var r = payOf(c, p); Object.keys(r.days).sort().forEach(function(k){
+    var d = r.days[k], ds = k.slice(1);
+    out.push([c, member(c).name, ds, d.in ? tsHM(tsMin(d.in, ds)) : "", d.out ? tsHM(tsMin(d.out, ds)) : ""].concat(PAY_LINES.map(function(l){ return d[l.k]||0; }))); }); });
+  return out.map(function(r){ return r.map(csvCell).join(","); }).join("\r\n");
+}
+function payPrint(p){
+  var old = document.getElementById("schprint"); if(old) old.remove();
+  var d = document.createElement("div"); d.id = "schprint"; d.className = "pay";
+  d.innerHTML = '<style>@page{size:A4 portrait;margin:12mm}@media print{body>*:not(#schprint){display:none!important}#schprint{display:block!important}}</style>'+
+    payCodes(p).map(function(c){ var r = payOf(c, p); return '<section><h1>'+esc(member(c).name+" ("+c+")")+'</h1><p>บริษัท โซล-ไซ-ตี้ เลิร์นนิ่ง จำกัด · '+esc(sx("งวด ","Period ")+payLabel(p)+sx(" · จ่าย "," · paid ")+schedDateLabel(payDay(p))+" · "+(payClosed(p) ? sx("ปิดงวดแล้ว","closed") : sx("ฉบับร่าง ยังไม่ปิดงวด","DRAFT, not closed")))+'</p>'+payLinesHtml(r)+payDaysHtml(r)+'</section>'; }).join("");
+  document.body.appendChild(d);
+  function done(){ window.removeEventListener("afterprint", done); d.remove(); }
+  window.addEventListener("afterprint", done);
+  window.print();
+}
 
 /* ============ work-hours summary ============ */
 /* Every hour entry in the workspace, flattened with the task, project and

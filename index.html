@@ -4273,6 +4273,29 @@ function schedFillBlank(mk){
   schedSave();
 }
 
+/* One person's month laid over another's: {ov, kept}. Work on a day off is
+   agreed person by person, so it is copied as a plain day off, and a day the
+   receiver has already agreed to work is never replaced. A public holiday
+   nobody has touched counts as empty: the source may have its weekly day off
+   there, with the substitute day that goes with it. */
+function schedCopyPlan(from, to, mk, over, extras){
+  var ov = {}, kept = 0;
+  if(from === to) return {ov:ov, kept:kept};
+  schedDates(mk).forEach(function(ds){
+    var a = schedCell(from, ds), b = schedCell(to, ds), c;
+    if(!a) return;
+    c = {t:a.t};
+    if(a.t === "w") ["s","e","bs","be"].forEach(function(k){ if(a[k]) c[k] = a[k]; });
+    if(extras && a.t === "w" && a.sec) c.sec = a.sec;
+    if(extras && a.note) c.note = a.note;
+    if(b && recJson(b) === recJson(c)) return;
+    var untouched = !b || (b.t === "h" && !schedHasTime(b) && !b.note);
+    if((b && b.consent) || (!untouched && !over)){ kept++; return; }
+    ov[to+"|"+ds] = c;
+  });
+  return {ov:ov, kept:kept};
+}
+
 /* ---- changes after publishing ----
    Payroll reads `kind` to pick the rate, so each case in section 3 of the
    rules is its own kind rather than a free-text reason. */
@@ -4398,6 +4421,7 @@ function scheduleView(){
     '<div class="spacer"></div>'+
     (can ? '<button class="btn sm" id="sch-hol">'+esc(sx("วันหยุดประเพณี","Public holidays"))+'</button>' : '')+
     (can && !pub ? '<button class="btn sm" id="sch-gantt">'+esc(sx("เติมจาก Gantt (D-DAY)","Fill from Gantt (D-DAY)"))+'</button>'+
+      '<button class="btn sm" id="sch-copy">'+esc(sx("คัดลอกตาราง","Copy schedule"))+'</button>'+
       '<button class="btn sm" id="sch-blank">'+esc(sx("ช่องว่าง → ไม่มีตาราง","Blanks → No schedule"))+'</button>' : '')+
     (s ? '<button class="btn sm" id="sch-print">'+esc(sx("พิมพ์ / PDF","Print / PDF"))+'</button>' : '');
 
@@ -4477,6 +4501,7 @@ function wireSchedule(){
   on("sch-retry", function(){ loadSchedules().then(function(){ seedHolidays(); render(); }); });
   on("sch-hol", function(){ openHolidays(mk.slice(0,4)); });
   on("sch-gantt", function(){ schedFillGantt(mk); });
+  on("sch-copy", function(){ openSchedCopy(mk); });
   on("sch-blank", function(){ schedFillBlank(mk); });
   on("sch-print", function(){ schedPrint(mk); });
   on("sch-pub", function(){ confirmPublish(mk); });
@@ -4623,6 +4648,44 @@ function openSchedPattern(code, mk){
       if(over || !schedCell(code, ds)) schedPut(code, ds, Object.assign({}, pat[parse(ds).getUTCDay()]));
     });
     closeModal(); schedSave();
+  };
+}
+function openSchedCopy(mk){
+  var from = state.team.filter(function(m){ return schedDates(mk).some(function(ds){ var c = schedCell(m.code, ds); return c && c.t !== "h"; }); });
+  if(!from.length){ schedToast(sx("ยังไม่มีใครมีตารางในเดือนนี้ให้คัดลอก","Nobody has a schedule this month to copy yet")); return; }
+  function opts(list){ return list.map(function(m){ return '<option value="'+esc(m.code)+'">'+esc(m.name)+'</option>'; }).join(""); }
+  modal(sx("คัดลอกตาราง ","Copy schedule ")+schedMonthLabel(mk),
+    '<div class="grid2"><div class="field"><label for="sy-from">'+esc(sx("จากตารางของ","From"))+'</label><select id="sy-from">'+opts(from)+'</select></div>'+
+    '<div class="field"><label for="sy-to">'+esc(sx("ไปให้","To"))+'</label><select id="sy-to"></select></div></div>'+
+    '<label class="chk"><input type="checkbox" id="sy-over"><span>'+esc(sx("เขียนทับช่องที่ผู้รับตั้งไว้แล้ว","Overwrite days the receiver already has"))+'</span></label>'+
+    '<label class="chk"><input type="checkbox" id="sy-extra"><span>'+esc(sx("คัดลอกโปรเจกต์และหมายเหตุด้วย","Copy projects and notes too"))+'</span></label>'+
+    '<p style="margin:0" id="sy-sum" role="status"></p>'+
+    '<span class="hint">'+esc(sx("งานในวันหยุดไม่ถูกคัดลอก เพราะต้องขอความยินยอมเป็นรายคน","Work on days off is not copied: each person has to consent to it"))+'</span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("คัดลอก","Copy"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  function plan(){ return schedCopyPlan(el("sy-from").value, el("sy-to").value, mk, el("sy-over").checked, el("sy-extra").checked); }
+  function sync(){
+    var p = plan(), n = Object.keys(p.ov).length;
+    el("sy-sum").textContent = sx("จะคัดลอก "+n+" วัน","Will copy "+n+" day(s)")+(p.kept ? sx(" · คงของเดิมไว้ "+p.kept+" วัน"," · "+p.kept+" day(s) left as they are") : "");
+    el("m-ok").disabled = !n;
+  }
+  function targets(){
+    var cur = el("sy-to").value, list = state.team.filter(function(m){ return m.code !== el("sy-from").value; });
+    el("sy-to").innerHTML = opts(list);
+    if(list.some(function(m){ return m.code === cur; })) el("sy-to").value = cur;
+    sync();
+  }
+  el("sy-from").onchange = targets;
+  ["sy-to","sy-over","sy-extra"].forEach(function(id){ el(id).onchange = sync; });
+  targets();
+  el("m-cancel").onclick = closeModal;
+  el("m-ok").onclick = function(){
+    if(!schedCanEdit() || schedPublished(mk)){ closeModal(); render(); return; }      /* published by a teammate meanwhile */
+    var p = plan(), keys = Object.keys(p.ov), name = member(el("sy-to").value).name;
+    keys.forEach(function(k){ var x = k.split("|"); schedPut(x[0], x[1], p.ov[k]); });
+    closeModal();
+    schedToast(sx("คัดลอกให้ "+name+" แล้ว "+keys.length+" วัน","Copied "+keys.length+" day(s) to "+name));
+    schedSave();
   };
 }
 function openSchedChange(code, ds){

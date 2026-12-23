@@ -882,7 +882,7 @@ details.tscard{display:block} details.tscard summary{cursor:pointer;color:var(--
 .tsmeter{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px} .tsmeter i{grid-column:1/-1;height:6px;border-radius:99px;background:var(--surface-3);overflow:hidden} .tsmeter i b{display:block;height:100%;background:var(--accent)} .tsmeter.over i b{background:var(--danger)}
 #schprint.pay section{break-after:page} #schprint.pay section:last-child{break-after:auto}
 #schprint.pay table{table-layout:auto} #schprint.pay th,#schprint.pay td{height:auto;font-size:8.5pt;padding:2.5pt 4pt;text-align:right} #schprint.pay th:first-child{text-align:left}
-@media (max-width:640px){ .paysteps{grid-template-columns:1fr 1fr} }
+@media (max-width:640px){ .paysteps{grid-template-columns:1fr 1fr} .paytable.lines th:nth-child(4),.paytable.lines td:nth-child(4){display:none} .paytable.lines tbody th{white-space:normal!important} .paytable th,.paytable td{padding:7px 5px} }
 
 /* ---------- phones ----------
    The Gantt stays a desktop thing — it scrolls, and that's enough for a
@@ -5797,7 +5797,7 @@ function activePay(){
   return view.payPeriod;
 }
 function payLinesHtml(r){
-  return '<div class="paywrap"><table class="paytable"><thead><tr><th>'+esc(sx("รายการ","Item"))+'</th><th>'+esc(sx("นาทีจริง","Minutes"))+'</th><th>'+esc(sx("ชม.ที่จ่าย","Paid h"))+'</th><th>'+esc(sx("อัตรา","Rate"))+'</th><th>'+esc(sx("บาท","Baht"))+'</th></tr></thead><tbody>'+
+  return '<div class="paywrap"><table class="paytable lines"><thead><tr><th>'+esc(sx("รายการ","Item"))+'</th><th>'+esc(sx("นาทีจริง","Minutes"))+'</th><th>'+esc(sx("ชม.ที่จ่าย","Paid h"))+'</th><th>'+esc(sx("อัตรา","Rate"))+'</th><th>'+esc(sx("บาท","Baht"))+'</th></tr></thead><tbody>'+
     PAY_LINES.filter(function(l){ return r.lines[l.k]; }).map(function(l){ var v = r.lines[l.k]; return '<tr><th>'+esc(payLineLabel(l))+'</th><td>'+v.min.toLocaleString("en-US")+'</td><td>'+v.h.toFixed(1)+'</td><td>'+l.rate+'</td><td>'+payMoney(v.baht)+'</td></tr>'; }).join("")+
     Object.keys(r.unpaid).map(function(k){ return '<tr><th>'+esc(leaveLabel(k)+sx(" · ไม่จ่าย"," · unpaid"))+'</th><td></td><td>'+r.unpaid[k]+' '+esc(sx("วัน","d"))+'</td><td>0</td><td>0</td></tr>'; }).join("")+
     '<tr class="sum"><th>'+esc(sx("รวม ก่อนหักประกันสังคมและภาษี","Total before social security and tax"))+'</th><td></td><td></td><td></td><td>'+payMoney(r.total)+'</td></tr></tbody></table></div>';

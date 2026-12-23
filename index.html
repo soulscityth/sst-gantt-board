@@ -4602,36 +4602,44 @@ function openSchedCopy(mk){
   if(!from.length){ schedToast(sx("ยังไม่มีใครมีตารางในเดือนนี้ให้คัดลอก","Nobody has a schedule this month to copy yet")); return; }
   function opts(list){ return list.map(function(m){ return '<option value="'+esc(m.code)+'">'+esc(m.name)+'</option>'; }).join(""); }
   modal(sx("คัดลอกตาราง ","Copy schedule ")+schedMonthLabel(mk),
-    '<div class="grid2"><div class="field"><label for="sy-from">'+esc(sx("จากตารางของ","From"))+'</label><select id="sy-from">'+opts(from)+'</select></div>'+
-    '<div class="field"><label for="sy-to">'+esc(sx("ไปให้","To"))+'</label><select id="sy-to"></select></div></div>'+
+    '<div class="field"><label for="sy-from">'+esc(sx("จากตารางของ","From"))+'</label><select id="sy-from">'+opts(from)+'</select></div>'+
+    '<div class="field" role="group" aria-labelledby="sy-tol"><label id="sy-tol">'+esc(sx("ไปให้ (เลือกได้หลายคน)","To (choose one or more)"))+'</label><div id="sy-to"></div></div>'+
     '<label class="chk"><input type="checkbox" id="sy-over"><span>'+esc(sx("เขียนทับช่องที่ผู้รับตั้งไว้แล้ว","Overwrite days the receiver already has"))+'</span></label>'+
     '<label class="chk"><input type="checkbox" id="sy-extra"><span>'+esc(sx("คัดลอกโปรเจกต์และหมายเหตุด้วย","Copy projects and notes too"))+'</span></label>'+
     '<p style="margin:0" id="sy-sum" role="status"></p>'+
     '<span class="hint">'+esc(sx("งานในวันหยุดไม่ถูกคัดลอก เพราะต้องขอความยินยอมเป็นรายคน","Work on days off is not copied: each person has to consent to it"))+'</span>',
     '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("คัดลอก","Copy"))+'</button>');
   function el(id){ return document.getElementById(id); }
-  function plan(){ return schedCopyPlan(el("sy-from").value, el("sy-to").value, mk, el("sy-over").checked, el("sy-extra").checked); }
+  function picked(){ return [].slice.call(document.querySelectorAll("#sy-to input:checked")).map(function(x){ return x.value; }); }
+  /* one plan per receiver: each keeps their own days and consents */
+  function plans(){ return picked().map(function(code){
+    var p = schedCopyPlan(el("sy-from").value, code, mk, el("sy-over").checked, el("sy-extra").checked);
+    return {code:code, ov:p.ov, n:Object.keys(p.ov).length, kept:p.kept}; }); }
   function sync(){
-    var p = plan(), n = Object.keys(p.ov).length;
-    el("sy-sum").textContent = sx("จะคัดลอก "+n+" วัน","Will copy "+n+" day(s)")+(p.kept ? sx(" · คงของเดิมไว้ "+p.kept+" วัน"," · "+p.kept+" day(s) left as they are") : "");
-    el("m-ok").disabled = !n;
+    var ps = plans();
+    el("sy-sum").innerHTML = ps.length ? ps.map(function(p){
+      return esc(member(p.code).name+": "+sx("จะคัดลอก "+p.n+" วัน","will copy "+p.n+" day(s)")+(p.kept ? sx(" · คงของเดิมไว้ "+p.kept+" วัน"," · "+p.kept+" day(s) left as they are") : "")); }).join("<br>")
+      : esc(sx("ยังไม่ได้เลือกผู้รับ","No receiver chosen yet"));
+    el("m-ok").disabled = !ps.some(function(p){ return p.n; });
   }
   function targets(){
-    var cur = el("sy-to").value, list = state.team.filter(function(m){ return m.code !== el("sy-from").value; });
-    el("sy-to").innerHTML = opts(list);
-    if(list.some(function(m){ return m.code === cur; })) el("sy-to").value = cur;
+    var had = picked();
+    el("sy-to").innerHTML = state.team.filter(function(m){ return m.code !== el("sy-from").value; }).map(function(m){
+      return '<label class="chk"><input type="checkbox" value="'+esc(m.code)+'"'+(had.indexOf(m.code) >= 0 ? " checked" : "")+'><span>'+esc(m.name)+'</span></label>'; }).join("");
     sync();
   }
   el("sy-from").onchange = targets;
+  /* change events from the checkboxes inside bubble up to the group */
   ["sy-to","sy-over","sy-extra"].forEach(function(id){ el(id).onchange = sync; });
   targets();
   el("m-cancel").onclick = closeModal;
   el("m-ok").onclick = function(){
     if(!schedCanEdit() || schedPublished(mk)){ closeModal(); render(); return; }      /* published by a teammate meanwhile */
-    var p = plan(), keys = Object.keys(p.ov), name = member(el("sy-to").value).name;
-    keys.forEach(function(k){ var x = k.split("|"); schedPut(x[0], x[1], p.ov[k]); });
+    var ps = plans().filter(function(p){ return p.n; });
+    ps.forEach(function(p){ Object.keys(p.ov).forEach(function(k){ var x = k.split("|"); schedPut(x[0], x[1], p.ov[k]); }); });
     closeModal();
-    schedToast(sx("คัดลอกให้ "+name+" แล้ว "+keys.length+" วัน","Copied "+keys.length+" day(s) to "+name));
+    var who = ps.map(function(p){ return member(p.code).name+" "+p.n+sx(" วัน"," day(s)"); }).join(", ");
+    schedToast(sx("คัดลอกแล้ว: ","Copied: ")+who);
     schedSave();
   };
 }

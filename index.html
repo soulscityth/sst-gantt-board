@@ -1810,6 +1810,7 @@ function flattenState(st){
   (st.holidays||[]).forEach(function(x){ recs[recPath("holidays", "y"+x.year)] = copyOmit(x, []); });
   (st.attendance||[]).forEach(function(x){ recs[recPath("attendance", x.id)] = copyOmit(x, []); });
   (st.acts||[]).forEach(function(x){ recs[recPath("acts", x.id)] = copyOmit(x, []); });
+  (st.camps||[]).forEach(function(x){ recs[recPath("camps", x.id)] = copyOmit(x, []); });
   (st.payperiods||[]).forEach(function(x){ recs[recPath("payperiods", x.id)] = copyOmit(x, []); });
   (st.requests||[]).forEach(function(x){ recs[recPath("requests", x.id)] = copyOmit(x, []); });
   return recs;
@@ -1818,11 +1819,11 @@ function flattenState(st){
 /* ---- flat records -> nested state ---- */
 function byOrder(a, b){ return ((a.order||0) - (b.order||0)); }
 function assembleState(recs){
-  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[], goals2027:{}};
+  var st = {v:2, activeBoard:"", dayW:24, team:[], boards:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[], camps:[], goals2027:{}};
   var meta = recs[recPath("meta")] || {};
   st.activeBoard = meta.activeBoard || ""; st.dayW = meta.dayW || 24; st.migrations = meta.migrations || {};
   st.goals2027 = recs[recPath("goals")] || {};
-  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[]};
+  var groups = {team:[], boards:[], sections:[], tasks:[], hours:[], customers:[], staff:[], trips:[], schedules:[], holidays:[], attendance:[], acts:[], requests:[], payperiods:[], camps:[]};
   Object.keys(recs).forEach(function(p){
     var parts = stripRoot(p).split("/");
     var v = recs[p];
@@ -1854,6 +1855,7 @@ function assembleState(recs){
   st.acts = groups.acts;
   st.requests = groups.requests;
   st.payperiods = groups.payperiods;
+  st.camps = groups.camps;
   return normalizeState(st);
 }
 
@@ -1975,6 +1977,7 @@ function subscribeRealtime(){
   if(schedAccess === "ok") ["schedules","holidays"].forEach(listenCollection);
   if(tsAccess === "ok") ["attendance","acts","requests"].forEach(listenCollection);
   if(payAccess === "ok") listenCollection("payperiods");
+  if(campAccess === "ok") listenCollection("camps");
   watchServerClock();
   Object.keys(tripsLoaded).forEach(function(mk){ listenCollection("trips/"+mk); });
   if(archiveLoaded){ listenCollection("archive/tasks"); listenCollection("archive/hours"); }
@@ -2161,7 +2164,7 @@ function patchState(path, obj){
     if(obj) upsertRecord(state.schedules, "month", obj, []); else removeRecord(state.schedules, "month", id);
     normalizeState(state);
   }
-  else if(coll === "attendance" || coll === "acts" || coll === "requests" || coll === "payperiods"){
+  else if(coll === "attendance" || coll === "acts" || coll === "requests" || coll === "payperiods" || coll === "camps"){
     if(obj) upsertRecord(state[coll], "id", obj, []); else removeRecord(state[coll], "id", id);
   }
   else if(coll === "holidays"){
@@ -2321,6 +2324,7 @@ function normalizeState(s){
   s.acts = s.acts || [];
   s.requests = s.requests || [];
   s.payperiods = s.payperiods || [];
+  s.camps = s.camps || [];
   s.holidays.forEach(function(x){ if(!x.days || typeof x.days !== "object") x.days = {}; });
   /* named goals2027 historically — now tracks 2026, kept the key so live data isn't migrated */
   s.goals2027 = s.goals2027 || {salesTarget:0, participantsTarget:0, workshopsTarget:0};
@@ -3951,7 +3955,7 @@ async function applyRestore(b){
   if(fbDb){ await ensureArchive(); await ensureAllTripMonths(); }
   /* run the same normalisation a fresh load gets, so an older backup picks
      up every migration (trip routes, hour lists, escaped ledger keys) */
-  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests, payperiods:state.payperiods};
+  var keepSched = {schedules:state.schedules, holidays:state.holidays, attendance:state.attendance, acts:state.acts, requests:state.requests, payperiods:state.payperiods, camps:state.camps};
   state = normalizeState(JSON.parse(JSON.stringify(b.board_state)));
   /* a backup from before schedules existed (or one that can't be written
      here) says nothing about them: keep the current ones, log included */
@@ -3959,7 +3963,7 @@ async function applyRestore(b){
   if(!b.board_state.holidays || schedAccess !== "ok") state.holidays = keepSched.holidays;
   /* punches and requests are evidence: a backup carries a copy of them, but
      restoring one never rewrites what is on record */
-  ["attendance","acts","requests","payperiods"].forEach(function(k){ state[k] = keepSched[k]; });
+  ["attendance","acts","requests","payperiods","camps"].forEach(function(k){ state[k] = keepSched[k]; });
   if(b.gcal_sync && typeof b.gcal_sync === "object"){
     Object.keys(gcal).forEach(function(k){ delete gcal[k]; });
     Object.assign(gcal, JSON.parse(JSON.stringify(b.gcal_sync)));
@@ -4036,9 +4040,10 @@ async function loadSchedules(){
   var got = await Promise.all([
     schedAccess === "ok" ? "ok" : loadSchedGroup(["schedules", "holidays"]),
     tsAccess === "ok" ? "ok" : loadSchedGroup(["attendance", "acts", "requests"]),
-    payAccess === "ok" ? "ok" : loadSchedGroup(["payperiods"])
+    payAccess === "ok" ? "ok" : loadSchedGroup(["payperiods"]),
+    campAccess === "ok" ? "ok" : loadSchedGroup(["camps"])
   ]);
-  schedAccess = got[0]; tsAccess = got[1]; payAccess = got[2];
+  schedAccess = got[0]; tsAccess = got[1]; payAccess = got[2]; campAccess = got[3];
 }
 async function loadSchedGroup(cols){
   var res = await Promise.all(cols.map(function(c){ return readOnce(recPath(c)); }));
@@ -4054,7 +4059,7 @@ async function loadSchedGroup(cols){
   if(listenersOn) cols.forEach(listenCollection);
   return "ok";
 }
-function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests|payperiods)\//.test(stripRoot(p)); }
+function isSchedPath(p){ return /^(schedules|holidays|attendance|acts|requests|payperiods|camps)\//.test(stripRoot(p)); }
 function schedCanEdit(){ return schedAccess === "ok" && isManager() && !readOnly; }
 function schedSave(){
   clearTimeout(saveTimer);
@@ -4939,6 +4944,8 @@ function schedPrint(mk){
 var TS_NOW = {".sv":"timestamp"};           /* firebase.database.ServerValue.TIMESTAMP */
 var TS_ZONE = 7*3600000;                    /* Thailand, whatever the device says */
 var TS_OPEN_MAX = 16*3600000;               /* a shift still open after this was forgotten, not worked */
+var TS_CAMP_MAX = 26*3600000;               /* a camp day is closed the next morning */
+function tsOpenMax(a){ return campOf(a.code, a.date) || tsActs(a.code, a.date).length ? TS_CAMP_MAX : TS_OPEN_MAX; }
 var tsLastTab = "", tsAccess = "loading", tsOnline = false, tsOffset = 0;
 /* starting values only; the stored `approver` on each team record wins */
 var DEFAULT_APPROVERS = {SIN:"PALM", PALM:"SIN", KK:"SIN", KANTA:"PALM", TT:"PALM"};
@@ -5015,7 +5022,8 @@ function ivSum(a){ return a.reduce(function(n, v){ return n + v[1] - v[0]; }, 0)
 function hmIv(from, to){ var s = hmMin(from), e = hmMin(to); return s == null || e == null ? null : [s, e <= s ? e+1440 : e]; }
 
 /* ---- one person's day ---- */
-var TS_WORK_TYPES = ["early","ot","holiday"];
+var TS_WORK_TYPES = ["early","ot","holiday","duty"];
+var TS_BREAK_MAX = 120;                     /* on a camp day, breaks beyond this count as work */
 function attOf(code, ds){ return state.attendance.filter(function(a){ return a.code === code && a.date === ds; })[0] || null; }
 function tsShift(code, ds){ return schedPublished(ds.slice(0,7)) ? schedCell(code, ds) : null; }   /* a draft is not in force */
 function tsWorkReqs(code, ds, statuses){
@@ -5024,15 +5032,18 @@ function tsWorkReqs(code, ds, statuses){
 function tsBreaks(a, c, ds){
   if(Array.isArray(a.breaks) && a.breaks.length) return {how:"manual", ivs:a.breaks.map(function(b){ return hmIv(b.s, b.e); }).filter(Boolean)};
   if(a.breakNone) return {how:"manual", ivs:[]};
-  var acts = tsActs(a.code, ds);
-  if(acts.length){
-    var ivs = [];
-    acts.forEach(function(x, i){ if(x.t === "break"){ var end = acts[i+1] ? acts[i+1].at : a.out; if(end) ivs.push([tsMin(x.at, ds), tsMin(end, ds)]); } });
-    return {how:"acts", ivs:ivs};
-  }
+  if(tsActs(a.code, ds).length) return {how:"acts", ivs:actIvs(a, ds, function(x){ return x.t === "break"; })};
   var b = schedHasTime(c) ? hmIv(c.bs, c.be) : null;
   return {how:"auto", ivs:b ? [b] : []};
 }
+/* the stretches of a day spent on some activity; each lasts until the next */
+function actIvs(a, ds, fits){
+  var acts = tsActs(a.code, ds), out = [];
+  acts.forEach(function(x, i){ var end = acts[i+1] ? acts[i+1].at : a.out; if(fits(x) && end) out.push([tsMin(x.at, ds), tsMin(end, ds)]); });
+  return ivUnion(out);
+}
+/* the first `max` minutes of a list of intervals */
+function ivHead(list, max){ return ivUnion(list).map(function(v){ var n = Math.min(v[1]-v[0], max); max -= n; return [v[0], v[0]+n]; }).filter(function(v){ return v[1] > v[0]; }); }
 function tsActs(code, ds){ return state.acts.filter(function(x){ return x.code === code && x.date === ds; }).sort(function(x, y){ return x.at - y.at; }); }
 /* Actual time and billable time side by side. Billable = actual time inside
    the schedule, plus approved time outside it. A request made in advance
@@ -5044,14 +5055,28 @@ function tsCalc(code, ds){
   var r = {a:a, c:c, win:win, plan:schedMins(c), done:!!(a && a.in && a.out), late:0, left:0, early:0, over:0, actual:0, billed:0, uncovered:0, pending:0, brk:{how:"auto", ivs:[]}};
   function cover(st){
     var adv = [], retro = [];
-    tsWorkReqs(code, ds, st).forEach(function(q){ var v = hmIv(q.from, q.to); if(v) (q.createdAt >= tsMs(v[1], ds) ? retro : adv).push(v); });
+    tsWorkReqs(code, ds, st).forEach(function(q){ var v = q.type !== "duty" && hmIv(q.from, q.to); if(v) (q.createdAt >= tsMs(v[1], ds) ? retro : adv).push(v); });
     return {adv:adv, retro:retro};
   }
   var ok = cover(["approved"]), wait = cover(["pending","consent"]), work = [];
+  /* agreed night duty counts in full, punched or not; what it covered of this
+     morning belongs to last night and is not counted again */
+  var duty = dutyIvs(code, ds), before = dutyIvs(code, ymd(addDays(parse(ds), -1))).map(function(v){ return [v[0]-1440, v[1]-1440]; });
+  ok.retro = ok.retro.concat(duty); r.duty = ivSum(ivUnion(duty)); r.pass = 0; r.brkOver = 0;
   if(r.done){
     var i = tsMin(a.in, ds), o = Math.max(i, tsMin(a.out, ds));
     r.brk = tsBreaks(a, c, ds);
-    work = ivMinus([[i,o]], r.brk.ivs);
+    r.brk.ivs = ivAnd([[i,o]], r.brk.ivs);
+    r.brkAll = ivSum(r.brk.ivs);
+    var free = r.brk.how === "acts" || campOf(code, ds) ? ivHead(r.brk.ivs, TS_BREAK_MAX) : r.brk.ivs;
+    r.brkOver = r.brkAll - ivSum(free);
+    work = ivMinus([[i,o]], free.concat(actIvs(a, ds, function(x){ return x.t === "sleep"; })));
+    /* riding as a passenger: part of the working day inside the schedule,
+       nothing outside it; on a day off it is paid by the day (see payCalc) */
+    var pass = actIvs(a, ds, function(x){ return x.t === "travel" && x.mode === "pass"; });
+    r.pass = ivSum(pass);
+    work = ivMinus(work, c && ["o","h","s"].indexOf(c.t) >= 0 ? pass : ivMinus(pass, win));
+    work = ivMinus(work, before);
     r.i = i; r.o = o; r.actual = ivSum(work);
     if(win.length){
       r.late = Math.max(0, Math.min(i, win[0][1]) - win[0][0]);
@@ -5061,8 +5086,9 @@ function tsCalc(code, ds){
     }else r.over = r.actual;
   }
   var paid = ivUnion(ivAnd(work, ivUnion(win.concat(ok.adv))).concat(ok.retro));
-  r.billed = ivSum(paid);
-  var rest = ivMinus(ivMinus(work, win.concat(ok.adv, ok.retro)), []);
+  paid = ivMinus(paid, before);
+  r.paid = paid; r.billed = ivSum(paid);
+  var rest = ivMinus(work, win.concat(ok.adv, ok.retro));
   r.pending = ivSum(ivAnd(rest, ivUnion(wait.adv.concat(wait.retro))));
   /* time before the shift is simply not counted unless someone asks; time
      after it, or on a day with no shift, has to be explained */
@@ -5075,7 +5101,7 @@ function tsCalc(code, ds){
 /* the punch this person is in the middle of: today's, or last night's */
 function tsOpen(code){
   var t = tsToday(), y = ymd(addDays(parse(t), -1));
-  var hit = [attOf(code, t), attOf(code, y)].filter(function(a){ return a && a.in && !a.out && tsNow() - a.in < TS_OPEN_MAX; });
+  var hit = [attOf(code, t), attOf(code, y)].filter(function(a){ return a && a.in && !a.out && tsNow() - a.in < tsOpenMax(a); });
   return hit[0] || null;
 }
 
@@ -5089,6 +5115,7 @@ var LEAVE_KINDS = {
   child:    {th:"ลาดูแลบุตรต่อจากลาคลอด (จ่าย 50%)", en:"Infant-care leave (50% pay)", count:"cal", max:15, perEvent:true, unsure:true},
   spouse:   {th:"ลาช่วยคู่สมรสคลอด",           en:"Spouse birth leave",       count:"cal",  max:15, perEvent:true, birth:true, unsure:true},
   military: {th:"ลารับราชการทหาร",             en:"Military service leave",   count:"cal",  paidMax:60, needDoc:true},
+  vacation: {th:"พักร้อน",                    en:"Annual leave",             count:"work", vac:true},
   training: {th:"ลาฝึกอบรม ม.36 (ไม่จ่าย)",     en:"Training leave s.36 (unpaid)", count:"cal", unpaid:true, notice:7, needDoc:true}
 };
 function leaveLabel(k){ var x = LEAVE_KINDS[k]; return x ? sx(x.th, x.en) : k; }
@@ -5131,6 +5158,7 @@ function leaveNotes(r){
     if(inYear > left) out.push(sx("เกินโควตาที่จ่าย: จ่าย "+left+" วัน ไม่จ่าย "+(inYear-left)+" วัน", "over the paid quota: "+left+" paid, "+(inYear-left)+" unpaid"));
   }
   else if(k.paidMax && d.n > k.paidMax) out.push(sx("จ่าย "+k.paidMax+" วัน ไม่จ่าย "+(d.n-k.paidMax)+" วัน", k.paidMax+" paid, "+(d.n-k.paidMax)+" unpaid"));
+  if(k.vac) out.push(sx("เหลือหลังรวมคำขอนี้ ","left after this request: ")+(vacLeft(r.code, y, r.id) - vacDays(r, y))+sx(" วัน"," day(s)"));
   if(k.unpaid){
     var u = leaveUsed(r.code, r.leave, y, r.id);
     if(u.times >= 3 || u.n > 30) out.push(sx("ปีนี้ลาฝึกอบรมแล้ว "+u.times+" ครั้ง / "+u.n+" วัน บริษัทปฏิเสธได้", "already "+u.times+" time(s) / "+u.n+" day(s) this year, may be refused"));
@@ -5146,6 +5174,7 @@ var REQ_TYPES = {
   ot:     {th:"ทำงานเลยเวลา / OT",         en:"Extra hours / OT"},
   holiday:{th:"ทำงานวันหยุด",              en:"Work on a day off"},
   fix:    {th:"แก้เวลาย้อนหลัง",            en:"Correct a punch"},
+  duty:   {th:"เวรกลางคืน (ค่าย)",         en:"Night duty (camp)"},
   leave:  {th:"ลา",                       en:"Leave"},
   outside:{th:"แจ้งงานนอก",                en:"Outside work notice"}
 };
@@ -5158,6 +5187,7 @@ function reqStatus(r){
 }
 function reqWhen(r){
   var s = schedDateLabel(r.date)+(r.dateTo && r.dateTo !== r.date ? " – "+schedDateLabel(r.dateTo) : "");
+  if(r.type === "duty") return sx("คืนวัน","night of ")+s+" · "+r.from+"–"+r.to+campNight(r);
   if(r.type === "fix") return s+" · "+r.from+"–"+r.to;
   return s+(r.from ? " · "+r.from+"–"+r.to : "");
 }
@@ -5176,6 +5206,7 @@ function reqPlan(q){
   if(!String(q.reason||"").trim()) return {err:sx("ต้องกรอกเหตุผล","A reason is required")};
   var order = !!q.order, appr = order ? me.code : approverOf(code);
   if(order && (!isManager() || code === me.code || TS_WORK_TYPES.indexOf(q.type) < 0)) return {err:sx("สั่งงานให้ตัวเองไม่ได้","You cannot order work for yourself")};
+  if(q.type === "duty" && !order) return {err:sx("เวรกลางคืนต้องจัดในหน้า “ค่าย”","Night duty is planned under “Camps”")};
   if(!order && code !== me.code) return {err:sx("ส่งคำขอแทนคนอื่นไม่ได้","You can only file your own requests")};
   if(!appr) return {err:sx("ยังไม่ได้ตั้งผู้อนุมัติ (ปุ่ม “ทีม”)","No approver is set (see “Team”)")};
   var rec = {id:uid("rq"), type:q.type, code:code, date:ds, reason:String(q.reason).trim(), status:"pending", approver:appr, createdBy:me.code, createdAt:TS_NOW};
@@ -5185,7 +5216,7 @@ function reqPlan(q){
   var c = tsShift(code, ds);
 
   if(TS_WORK_TYPES.indexOf(q.type) >= 0 || q.type === "outside" || q.type === "fix"){
-    var iv = hmIv(q.from, q.to);
+    var iv = reqIv(q);
     if(!iv) return {err:sx("ต้องระบุเวลาเริ่มและเวลาสิ้นสุด","Start and end times are required")};
     if(iv[1] - iv[0] > 16*60) return {err:sx("ช่วงเวลายาวเกิน 16 ชม. ตรวจเวลาอีกครั้ง","That is over 16 hours, please check the times")};
     rec.from = q.from; rec.to = q.to;
@@ -5198,7 +5229,7 @@ function reqPlan(q){
       if(!schedHasTime(c)) return {err:sx("วันนั้นไม่มีเวลาเริ่มตามตาราง","There is no scheduled start that day")};
       if(iv[0] >= hmMin(c.s) || iv[1] > hmMin(c.s)) return {err:sx("ต้องเป็นช่วงก่อนเวลาเริ่ม "+c.s,"Must be before the scheduled start "+c.s)};
     }
-    if(live.some(function(r){ var v = r.date === ds && TS_WORK_TYPES.indexOf(r.type) >= 0 && hmIv(r.from, r.to); return v && ivSum(ivAnd([v],[iv])) > 0; }))
+    if(live.some(function(r){ var v = r.date === ds && TS_WORK_TYPES.indexOf(r.type) >= 0 && reqIv(r); return v && ivSum(ivAnd([v],[iv])) > 0; }))
       return {err:sx("มีคำขอช่วงเวลานี้อยู่แล้ว","There is already a request for this time")};
     if(HOURS_APPROVERS.indexOf(code) >= 0 && !order){
       if(!rec.detail) return {err:sx("กรรมการต้องระบุเรื่องหรือลูกค้าที่เกี่ยวข้อง","Directors must name the subject or client")};
@@ -5235,6 +5266,13 @@ function reqPlan(q){
       if(ds < q.birthDate || diffDays(parse(q.birthDate), parse(rec.dateTo)) > 90) return {err:sx("ต้องใช้ภายใน 90 วันหลังคลอด","Must be used within 90 days of the birth")};
       rec.birthDate = q.birthDate;
     }
+    if(k.vac){
+      if(ds < VAC_START) return {err:sx("พักร้อนเริ่มใช้ได้ 1 ม.ค. 2571 (ทำงานครบ 1 ปี)","Annual leave starts on 1 Jan 2028, after one year")};
+      if(ds.slice(0,4) !== rec.dateTo.slice(0,4)) return {err:sx("ลาข้ามปีให้แยกเป็น 2 คำขอ","Split leave that crosses the new year into two requests")};
+      var want = vacDays(rec), has = vacLeft(code, ds.slice(0,4));
+      if(!want) return {err:sx("ช่วงนี้ไม่มีวันทำงานตามตาราง ไม่ต้องลา","No scheduled working days in this period")};
+      if(want > has) return {err:sx("พักร้อนเหลือ "+has+" วัน ขอ "+want+" วัน", has+" day(s) left, "+want+" asked for")};
+    }
     var d = leaveDays(rec);
     if(k.max && d.n > k.max) return {err:sx("ลาได้ไม่เกิน "+k.max+" วัน","At most "+k.max+" days")};
     if(!d.n && !d.open) return {err:sx("ช่วงนี้ไม่มีวันทำงานตามตาราง ไม่ต้องลา","No scheduled working days in this period")};
@@ -5256,7 +5294,7 @@ function reqNotes(r){
     if(x.a && x.a.in) out.push(sx("เวลาจริง ","actual ")+tsHM(tsMin(x.a.in, r.date))+"–"+(x.a.out ? tsHM(tsMin(x.a.out, r.date)) : "…"));
     if(schedHasTime(x.c)) out.push(sx("ตาราง ","schedule ")+x.c.s+"–"+x.c.e);
     if(r.type !== "fix" && (r.status === "pending" || r.status === "consent")){
-      var wk = payWeek(r.code, r.date).off + ivSum([hmIv(r.from, r.to)]);
+      var wk = payWeek(r.code, r.date).off + ivSum([reqIv(r)]);
       if(wk > PAY_OFF_MAX) out.push(sx("ถ้าอนุมัติ OT + วันหยุดสัปดาห์นี้อาจถึง ","if approved, OT + day-off work this week could reach ")+tsDur(wk)+" / 36");
     }
   }
@@ -5285,12 +5323,14 @@ async function decideRequest(id, ok, note){
   return tsWrite(up);
 }
 async function answerConsent(id, yes){
-  var r = state.requests.filter(function(x){ return x.id === id; })[0], me = currentMember();
-  if(!r || !me || r.code !== me.code || r.status !== "consent") return false;
-  var p = "requests/"+id+"/", up = {};
-  up[p+"status"] = yes ? "approved" : "declined"; up[p+"consentAt"] = TS_NOW;
-  if(yes){ up[p+"decidedBy"] = r.approver; up[p+"decidedAt"] = TS_NOW; }
-  return tsWrite(up);
+  var me = currentMember(), up = {}, ids = [].concat(id);
+  for(var i=0;i<ids.length;i++){
+    var r = state.requests.filter(function(x){ return x.id === ids[i]; })[0], p = "requests/"+ids[i]+"/";
+    if(!r || !me || r.code !== me.code || r.status !== "consent") return false;
+    up[p+"status"] = yes ? "approved" : "declined"; up[p+"consentAt"] = TS_NOW;
+    if(yes){ up[p+"decidedBy"] = r.approver; up[p+"decidedAt"] = TS_NOW; }
+  }
+  return ids.length ? tsWrite(up) : false;
 }
 function withdrawRequest(id){
   var r = state.requests.filter(function(x){ return x.id === id; })[0], me = currentMember();
@@ -5320,7 +5360,7 @@ function punchAct(t, mode){
   return tsWrite(up);
 }
 function actLabel(x){
-  return {work:sx("ทำงาน","Work"), "break":sx("พัก","Break"), night:sx("เวรกลางคืน","Night duty"), travel:sx("เดินทาง","Travel")}[x.t]+
+  return {work:sx("ทำงาน","Work"), "break":sx("พัก","Break"), night:sx("เวรกลางคืน","Night duty"), called:sx("ถูกเรียกนอกเวร","Called while off duty"), sleep:sx("นอนพัก (ไม่อยู่เวร)","Sleep (off duty)"), travel:sx("เดินทาง","Travel")}[x.t]+
     (x.mode ? " · "+{pass:sx("ผู้โดยสาร","passenger"), drive:sx("ขับรถ","driving"), care:sx("ดูแลผู้เข้าร่วม","minding participants")}[x.mode] : "");
 }
 
@@ -5334,6 +5374,7 @@ function tsTabs(){
   var me = currentMember(), out = [];
   if(me) out.push(["clock", sx("ลงเวลา","Clock")], ["mine", sx("ตารางของฉัน","My schedule")], ["req", sx("คำขอ","Requests"), state.requests.filter(function(r){ return r.code === me.code && r.status === "consent"; }).length]);
   if(me && isManager()) out.push(["ok", sx("อนุมัติ","Approvals"), tsApprovalCount()]);
+  if(me && isManager()) out.push(["camp", sx("ค่าย","Camps")]);
   if(me) out.push(["pay", isManager() ? sx("ปิดงวด","Pay period") : sx("สรุปงวด","Pay summary")]);
   out.push(["team", sx("ตารางทีม","Team schedule")]);
   return out;
@@ -5347,11 +5388,12 @@ function tsNav(){
 function tsView(){
   var t = tsActiveTab();
   if(t === "team") return tsNav()+scheduleView();
+  if(t === "camp" && tsAccess === "ok" && campAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+esc(sx("ให้เพิ่มสิทธิ์ v2/camps ใน Firebase Rules แล้วกดลองใหม่","Add v2/camps to the Firebase Rules, then retry"))+'</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
   if(t === "pay" && tsAccess === "ok" && payAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+esc(sx("ให้เพิ่มสิทธิ์ v2/payperiods ใน Firebase Rules แล้วกดลองใหม่","Add v2/payperiods to the Firebase Rules, then retry"))+'</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
   if(tsAccess !== "ok") return tsNav()+'<div class="viewport" id="viewport"><div class="emptyboard"><h3>'+esc(sx("เปิดหน้านี้ไม่ได้","Unavailable"))+'</h3><p>'+
     esc(tsAccess === "denied" ? sx("ให้เพิ่มสิทธิ์ v2/attendance และ v2/requests ใน Firebase Rules แล้วกดลองใหม่","Add v2/attendance and v2/requests to the Firebase Rules, then retry") : sx("โหลดข้อมูลไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่","The data did not load. Check the connection and retry"))+
     '</p><button class="btn" id="sch-retry">'+esc(sx("ลองใหม่","Retry"))+'</button></div></div>';
-  return tsNav()+'<div class="viewport" id="viewport"><div class="tswrap'+(t === "pay" && isManager() ? " pay" : "")+'">'+{clock:clockView, mine:mineView, req:reqView, ok:okView, pay:payView}[t]()+'</div></div>';
+  return tsNav()+'<div class="viewport" id="viewport"><div class="tswrap'+(t === "pay" && isManager() ? " pay" : "")+'">'+{clock:clockView, mine:mineView, req:reqView, ok:okView, pay:payView, camp:campView}[t]()+'</div></div>';
 }
 function tsRow(l, r, cls){ return '<div class="tsrow '+(cls||"")+'"><span>'+l+'</span><span>'+r+'</span></div>'; }
 function clockView(){
@@ -5366,19 +5408,16 @@ function clockView(){
   else if(open){
     body = '<span class="hint">'+esc(sx("เข้างาน ","In at ")+tsHM(tsMin(a.in, ds)))+'</span><b class="tsbig" id="ts-elapsed" data-in="'+a.in+'">'+tsDur(Math.max(0, tsMin(tsNow(), ds)-tsMin(a.in, ds)))+'</b>'+
       '<button class="btn tsgo out" id="ts-out"'+(tsOnline?"":" disabled")+'>'+esc(sx("ออกงาน","Clock out"))+'</button>'+
-      '<span class="hint">'+esc(schedHasTime(c) ? (c.bs ? sx("ระบบหักเวลาพักตามตารางให้เอง","The scheduled break is taken off for you") : sx("วันนี้ไม่มีเวลาพักตามตาราง ถ้าได้พัก ให้บันทึกเองหลังออกงาน","No break is scheduled today. If you took one, enter it after clocking out")) : sx("วันนี้ไม่มีเวลาตามตาราง ต้องมีคำขอที่อนุมัติจึงจะคิดเงิน","No scheduled hours today: an approved request is needed for pay"))+'</span>';
+      '<span class="hint">'+esc(schedHasTime(c) ? (c.bs ? (tsActs(me.code, ds).length ? sx("วันนี้ใช้ปุ่มกิจกรรม ระบบหักเฉพาะช่วงที่กดพัก","Activities are logged today: only the breaks you press are deducted") : sx("ระบบหักเวลาพักตามตารางให้เอง","The scheduled break is taken off for you")) : sx("วันนี้ไม่มีเวลาพักตามตาราง ถ้าได้พัก ให้บันทึกเองหลังออกงาน","No break is scheduled today. If you took one, enter it after clocking out")) : sx("วันนี้ไม่มีเวลาตามตาราง ต้องมีคำขอที่อนุมัติจึงจะคิดเงิน","No scheduled hours today: an approved request is needed for pay"))+'</span>';
   }else if(a) body = '<span class="hint">'+esc(sx("ออกงานแล้ว","Clocked out"))+'</span><b class="tsbig">'+esc(tsHM(tsMin(a.in, ds))+" – "+(a.out ? tsHM(tsMin(a.out, ds)) : "?"))+'</b><span>'+esc(sx("ชั่วโมงที่คิดเงิน ","Billable ")+tsDur(x.billed)+(x.pending ? sx(" · รออนุมัติ "," · awaiting approval ")+tsDur(x.pending) : ""))+'</span>'+
       '<span class="hint">'+esc(sx("ทำงานเพิ่มหลังออกงาน ให้ส่งคำขอพร้อมเวลาเริ่มและสิ้นสุด","Worked again later? File a request with the start and end times"))+'</span>';
   else body = '<b class="tsbig" id="ts-clock">'+tsHM(tsMin(tsNow(), ds))+'</b><button class="btn primary tsgo" id="ts-in"'+(tsOnline?"":" disabled")+'>'+esc(sx("เข้างาน","Clock in"))+'</button>'+
       (lv ? '<span class="hint">'+esc(sx("วันนี้มีการลาที่อนุมัติแล้ว","You have approved leave today"))+'</span>' : '');
+  var cp = campOf(me.code, ds);
+  if(cp) html += '<section class="tscard"><div class="tsrow"><b class="tsproj">'+esc(campDayLabel(cp, ds))+'</b><span class="schchip">'+esc(sx("วันค่าย","Camp day"))+'</span></div></section>';
   html += '<section class="tscard center">'+body+'</section>';
 
-  if(open){
-    var acts = tsActs(me.code, ds);
-    html += '<details class="tscard" id="ts-camp"'+(acts.length || view.tsCamp ? " open" : "")+'><summary>'+esc(sx("วันค่าย / วันเดินทาง: บันทึกกิจกรรม","Camp / travel day: log activities"))+'</summary><div class="tsacts">'+
-      [["work",""],["break",""],["night",""],["travel","pass"],["travel","drive"],["travel","care"]].map(function(p){ return '<button class="btn sm" data-act="'+p[0]+'" data-mode="'+p[1]+'">'+esc(actLabel({t:p[0], mode:p[1]}))+'</button>'; }).join("")+'</div>'+
-      '<span class="hint">'+esc(sx("กดเมื่อเปลี่ยนกิจกรรม · เมื่อใช้ปุ่มเหล่านี้ ระบบหักเฉพาะช่วงที่กดพัก · กติกาเวรกลางคืนและการเดินทางจะคิดเมื่อระบบค่ายพร้อม","Press when the activity changes. Only the breaks you log are taken off. Night duty and travel rules apply once the camp module is ready"))+'</span></details>';
-  }
+  html += campClockCard(me.code, ds, open);
   if(a && a.in) html += dayDetail(me.code, ds, true);
   if(ds >= SCHED_START){
     var wk = payWeek(me.code, ds), meter = function(l, n, max){ return '<div class="tsmeter'+(n > max ? " over" : "")+'"><span>'+esc(l)+'</span><span class="tsmono">'+tsDur(n)+" / "+(max/60)+'</span><i><b style="width:'+Math.min(100, n/max*100)+'%"></b></i></div>'; };
@@ -5396,7 +5435,7 @@ function tsTodo(code, ds){
   if(tsLocked(ds)) return "";
   var x = tsCalc(code, ds), fix = state.requests.some(function(r){ return r.type === "fix" && r.code === code && r.date === ds && r.status === "pending"; });
   if(fix) return "";
-  if(x.a && x.a.in && !x.a.out) return tsNow() - x.a.in < TS_OPEN_MAX ? "" : sx("ไม่ได้กดออกงาน","no clock-out");
+  if(x.a && x.a.in && !x.a.out) return tsNow() - x.a.in < tsOpenMax(x.a) ? "" : sx("ไม่ได้กดออกงาน","no clock-out");
   if(!x.a) return x.c && x.c.t === "w" && !leaveOn(code, ds) && !state.requests.some(function(r){ return r.type === "leave" && r.status === "pending" && r.code === code && r.date <= ds && (r.dateTo||r.date) >= ds; }) ? sx("ไม่ได้ลงเวลา","no record") : "";
   if(x.needReason) return sx("เวลาไม่ตรงตาราง ยังไม่มีเหตุผล","off schedule, no reason given");
   if(x.uncovered) return sx("มีเวลานอกตาราง "+tsDur(x.uncovered)+" ที่ยังไม่มีคำขอ", tsDur(x.uncovered)+" outside the schedule with no request");
@@ -5417,6 +5456,9 @@ function dayDetail(code, ds, mine){
     tsRow(esc(sx("เวลาจริง","Actual")), '<span class="tsmono">'+esc(tsHM(x.i)+"–"+tsHM(x.o)+" · "+tsDur(x.actual))+'</span>')+
     x.brk.ivs.map(function(b){ return tsRow(esc(sx("พัก","Break")+(x.brk.how === "auto" ? sx(" (ตามตาราง อัตโนมัติ)"," (from the schedule)") : sx(" (บันทึกเอง)"," (entered)"))), '<span class="tsmono">'+esc(tsHM(b[0])+"–"+tsHM(b[1]))+'</span>'); }).join("")+
     tsActs(code, ds).map(function(t){ return tsRow(esc(actLabel(t)), '<span class="tsmono">'+esc(tsHM(tsMin(t.at, ds)))+'</span>'); }).join("")+
+    (x.brkOver ? tsRow(esc(sx("พักเกิน 2 ชม. นับเป็นเวลาทำงาน","Breaks over 2 h, counted as work")), esc(tsDur(x.brkOver))) : "")+
+    (x.duty ? tsRow(esc(sx("เวรกลางคืน (นับเต็ม)","Night duty (in full)")), esc(tsDur(x.duty))) : "")+
+    (x.pass ? tsRow(esc(sx("เดินทางเป็นผู้โดยสาร","Travelling as a passenger")), esc(tsDur(x.pass))) : "")+
     (x.early ? tsRow(esc(sx("มาก่อนเวลา","Before the start")), esc(tsDur(x.early))+(mine && !tsWorkReqs(code, ds, ["pending","approved"]).some(function(r){ return r.type === "early"; }) ? ' <button class="tslink" data-early="'+ds+'">'+esc(sx("ขออนุมัติย้อนหลัง","request approval"))+'</button>' : ''), "dim") : "")+
     (x.late ? tsRow(esc(sx("สาย","Late")), esc(tsDur(x.late))) : "")+(x.left ? tsRow(esc(sx("ออกก่อนเวลา","Left early")), esc(tsDur(x.left))) : "")+
     (x.pending ? tsRow(esc(sx("นอกตาราง รออนุมัติ","Outside schedule, awaiting approval")), esc(tsDur(x.pending))) : "")+
@@ -5443,6 +5485,7 @@ function mineView(){
   return '<div class="tripbar"><label class="hint" for="sch-month">'+esc(sx("เดือน","Month"))+'</label><select id="sch-month">'+schedMonths().map(function(k){ return '<option value="'+k+'"'+(k===mk?" selected":"")+'>'+esc(schedMonthLabel(k))+'</option>'; }).join("")+'</select><div class="spacer"></div><span class="schchip'+(pub?" pub":"")+'">'+esc(pub ? sx("ประกาศแล้ว","Published") : sx("ยังไม่ประกาศ","Not published"))+'</span></div>'+
     '<section class="tscard"><div class="tscal">'+[1,2,3,4,5,6,0].map(function(d){ return '<i>'+esc(schedDow(ymd(addDays(parse("2027-01-03"), d))))+'</i>'; }).join("")+cells+'</div></section>'+
     (logs.length ? '<section class="tscard"><b>'+esc(sx("มีการเปลี่ยนแปลงหลังประกาศ","Changes after publishing"))+'</b>'+logs.map(function(l){ return '<div><b>'+esc(schedDateLabel(l.date))+'</b> '+esc(schedKindLabel(l.kind))+'<div class="hint">'+esc(schedCellText(l.from)+" → "+schedCellText(l.to)+" · "+l.reason)+'</div></div>'; }).join("")+'</section>' : "")+
+    campMine(me.code)+
     '<section class="tscard"><div class="tsrow"><b>'+esc(sx("ประวัติลงเวลา","Clock history"))+'</b><span class="hint">'+esc(sx("ชม.ที่คิดเงิน","billable h"))+'</span></div>'+(hist || '<span class="hint">'+esc(sx("ยังไม่มี","None yet"))+'</span>')+'</section>';
 }
 function reqCard(r, acts){
@@ -5456,14 +5499,26 @@ function reqCard(r, acts){
     (acts === "mine" && ["pending","consent"].indexOf(r.status) >= 0 && r.createdBy === currentMember().code ? '<button class="tslink" data-wd="'+esc(r.id)+'">'+esc(sx("ยกเลิกคำขอ","Withdraw"))+'</button>' : "")+'</div>';
 }
 function newest(a, b){ return (b.createdAt||0) - (a.createdAt||0); }
+/* consent cards, with one answer for everything asked about the same camp */
+function askCards(list){
+  var seen = {};
+  return list.map(function(r){
+    var c = r.camp && campById(r.camp), same = c ? list.filter(function(x){ return x.camp === r.camp; }) : [];
+    if(same.length < 2) return reqCard(r, "consent");
+    if(seen[r.camp]) return "";
+    seen[r.camp] = 1;
+    return '<div class="tsreq"><b>'+esc(c.name)+'</b><span class="hint">'+esc(schedDateLabel(c.start)+" – "+schedDateLabel(c.end))+'</span>'+same.map(function(x){ return reqCard(x, "consent"); }).join("")+
+      '<div class="tsbtns"><button class="btn" data-cno="'+esc(same.map(function(x){ return x.id; }).join("|"))+'">'+esc(sx("ไม่ยินยอมทั้งค่ายนี้","Decline all for this camp"))+'</button><button class="btn primary" data-cyes="'+esc(same.map(function(x){ return x.id; }).join("|"))+'">'+esc(sx("ยินยอมทั้งค่ายนี้ ","Agree to all for this camp: ")+same.length)+'</button></div></div>';
+  }).join("");
+}
 function reqView(){
   var me = currentMember(), y = tsToday() < SCHED_START ? "2027" : tsToday().slice(0,4), all = state.requests.filter(function(r){ return r.code === me.code; }).sort(newest);
   var ask = all.filter(function(r){ return r.status === "consent"; });
   function quota(k){ return Math.max(0, LEAVE_KINDS[k].paidMax - leaveUsed(me.code, k, y).n); }
   function q(n, l){ return '<div><b>'+esc(String(n))+'</b><span>'+esc(l)+'</span></div>'; }
-  return (ask.length ? '<section class="tscard ask"><b>'+esc(sx("ขอความยินยอม · รอคุณตอบ","Your consent is needed"))+'</b>'+ask.map(function(r){ return reqCard(r, "consent"); }).join("")+'</section>' : "")+
+  return (ask.length ? '<section class="tscard ask"><b>'+esc(sx("ขอความยินยอม · รอคุณตอบ","Your consent is needed"))+'</b>'+askCards(ask)+'</section>' : "")+
     '<section class="tscard"><b>'+esc(sx("สิทธิ์ลาคงเหลือ ปี ","Leave left in ")+schedYear(y))+'</b><div class="tsquota">'+q(quota("sick"), sx("ลาป่วยที่จ่าย (วัน)","Paid sick days"))+q(quota("personal"), sx("ลากิจที่จ่าย (วัน)","Paid personal days"))+
-      q(leaveUsed(me.code, "training", y).times+"/3", sx("ลาฝึกอบรม (ครั้ง)","Training leave (times)"))+'</div><span class="hint">'+esc(sx("พักร้อนเริ่มปี 2571 (ครบ 1 ปี) · อบรมที่บริษัทส่งไปไม่ใช่วันลา ให้ลงเวลาตามปกติ","Annual leave starts in 2028. Training the company sends you to is work, not leave: clock in as usual"))+'</span></section>'+
+      q(leaveUsed(me.code, "training", y).times+"/3", sx("ลาฝึกอบรม (ครั้ง)","Training leave (times)"))+(y >= "2028" ? q(vacLeft(me.code, y), sx("พักร้อน (วัน)","Annual leave (days)")) : "")+'</div><span class="hint">'+esc((y >= "2028" ? sx("พักร้อนปีละ 6 วัน ยกจากปีก่อนได้ไม่เกิน 3 วัน · ","Annual leave: 6 days a year, up to 3 carried over. ") : sx("พักร้อนเริ่มปี 2571 (ครบ 1 ปี) · ","Annual leave starts in 2028. "))+sx("อบรมที่บริษัทส่งไปไม่ใช่วันลา ให้ลงเวลาตามปกติ","Training the company sends you to is work, not leave: clock in as usual"))+'</span></section>'+
     '<div class="tsnew">'+[["leave",sx("ขอลา","Leave")],["ot",sx("ขอ OT / ทำงานเพิ่ม","Extra hours / OT")],["early",sx("เข้าก่อนเวลา","Early start")],["holiday",sx("ทำงานวันหยุด","Work a day off")],["fix",sx("แก้เวลา","Correct a punch")],["outside",sx("แจ้งงานนอก (≥ 14 วัน)","Outside work (≥ 14 days)")]].map(function(b){
       return '<button class="btn" data-new="'+b[0]+'">'+esc(b[1])+'</button>'; }).join("")+'</div>'+
     '<section class="tscard"><b>'+esc(sx("คำขอของฉัน","My requests"))+'</b>'+(all.filter(function(r){ return r.status !== "consent"; }).map(function(r){ return reqCard(r, "mine"); }).join("") || '<span class="hint">'+esc(sx("ยังไม่มีคำขอ","No requests yet"))+'</span>')+'</section>';
@@ -5481,6 +5536,7 @@ function okView(){
   var me = currentMember(), wait = state.requests.filter(canDecide).sort(newest).reverse(), ack = tsToAck();
   var rest = state.requests.filter(function(r){ return r.approver === me.code && r.code !== me.code && !canDecide(r); }).sort(newest).slice(0, 30);
   return '<div class="tripbar"><b>'+esc(sx("รออนุมัติ","Waiting for you"))+'</b><div class="spacer"></div><button class="btn sm" id="ts-order">'+esc(sx("สั่ง / ขอให้ทำงานนอกตาราง","Ask someone to work off schedule"))+'</button></div>'+
+    (yearlyNotes().length ? '<section class="tscard warn"><b>'+esc(sx("งานรายปี","Yearly"))+'</b>'+yearlyNotes().map(function(n){ return '<span>'+esc(n)+'</span>'; }).join("")+'</section>' : "")+
     '<section class="tscard">'+(wait.map(function(r){ return reqCard(r, "ok"); }).join("") || '<span class="hint">'+esc(sx("ไม่มีคำขอรออนุมัติ","Nothing waiting"))+'</span>')+'</section>'+
     (ack.length ? '<section class="tscard"><b>'+esc(sx("เวลาไม่ตรงตาราง","Off-schedule days"))+'</b><span class="hint">'+esc(sx("ถ้าบริษัทเป็นฝ่ายสั่งเลื่อน ให้บันทึก “บริษัทยกเลิก” ในตารางทีม เพื่อจ่ายเต็ม","If the company moved the hours, record “Company cancels” in the team schedule so they are paid in full"))+'</span>'+ack.map(function(a){
       var x = tsCalc(a.code, a.date);
@@ -5508,12 +5564,13 @@ function wireTs(){
   each("data-day", function(ds){ openTsDay(ds); });
   each("data-yes", once(function(id){ return decideRequest(id, true, ""); }));
   each("data-no", function(id){ openReject(id); });
-  each("data-cyes", once(function(id){ return answerConsent(id, true); }));
-  each("data-cno", once(function(id){ return answerConsent(id, false); }));
+  each("data-cyes", once(function(id){ return answerConsent(id.split("|"), true); }));
+  each("data-cno", once(function(id){ return answerConsent(id.split("|"), false); }));
   each("data-wd", once(withdrawRequest));
   each("data-ack", once(function(k){ var up = {}; up["attendance/"+k+"/ackBy"] = me.code; up["attendance/"+k+"/ackAt"] = TS_NOW; return tsWrite(up); }));
   wireDay(document.getElementById("viewport"));
   if(tsActiveTab() === "pay" && payAccess === "ok") wirePay();
+  if(tsActiveTab() === "camp" && campAccess === "ok") wireCamp();
 }
 /* the buttons dayDetail() draws, wherever it is drawn */
 function wireDay(root){
@@ -5582,7 +5639,7 @@ function openBreaks(ds){
 function openReq(type, pre){
   var me = currentMember(), today = tsToday() < SCHED_START ? SCHED_START : tsToday(), order = !!pre.order;
   function inp(id, label, t, v, more){ return '<div class="field" id="'+id+'-f"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" type="'+t+'" value="'+esc(v||"")+'" '+(more||"")+'></div>'; }
-  var types = order ? TS_WORK_TYPES : null, isLeave = type === "leave", isFix = type === "fix", isOut = type === "outside";
+  var types = order ? TS_WORK_TYPES.filter(function(t){ return t !== "duty"; }) : null, isLeave = type === "leave", isFix = type === "fix", isOut = type === "outside";
   var att = isFix && pre.date ? attOf(me.code, pre.date) : null, sh = isFix && pre.date ? tsShift(me.code, pre.date) : null;
   if(isFix && !pre.from){
     pre.from = att && att.in ? tsHM(tsMin(att.in, pre.date)).slice(0,5) : (sh && sh.s) || "";
@@ -5591,7 +5648,7 @@ function openReq(type, pre){
   modal(order ? sx("สั่ง / ขอให้ทำงานนอกตาราง","Ask someone to work off schedule") : sx(REQ_TYPES[type].th, REQ_TYPES[type].en),
     (order ? '<div class="grid2"><div class="field"><label for="rq-who">'+esc(sx("พนักงาน","Person"))+'</label><select id="rq-who">'+state.team.filter(function(m){ return m.code !== me.code; }).map(function(m){ return '<option value="'+esc(m.code)+'">'+esc(m.name)+'</option>'; }).join("")+'</select></div>'+
       '<div class="field"><label for="rq-type">'+esc(sx("ประเภท","Kind"))+'</label><select id="rq-type">'+types.map(function(t){ return '<option value="'+t+'"'+(t===type?" selected":"")+'>'+esc(sx(REQ_TYPES[t].th, REQ_TYPES[t].en))+'</option>'; }).join("")+'</select></div></div><span class="hint">'+esc(sx("OT และงานวันหยุดจะมีผลเมื่อพนักงานกดยินยอม · คำสั่งให้มาก่อนเวลามีผลทันที","OT and day-off work take effect once the employee agrees; an order to start early takes effect at once"))+'</span>' : "")+
-    (isLeave ? '<div class="field"><label for="rq-leave">'+esc(sx("ประเภทการลา","Kind of leave"))+'</label><select id="rq-leave"><option value="">—</option>'+Object.keys(LEAVE_KINDS).map(function(k){ return '<option value="'+k+'">'+esc(leaveLabel(k))+'</option>'; }).join("")+'</select></div>' : "")+
+    (isLeave ? '<div class="field"><label for="rq-leave">'+esc(sx("ประเภทการลา","Kind of leave"))+'</label><select id="rq-leave"><option value="">—</option>'+Object.keys(LEAVE_KINDS).filter(function(k){ return !LEAVE_KINDS[k].vac || today >= VAC_START; }).map(function(k){ return '<option value="'+k+'">'+esc(leaveLabel(k))+'</option>'; }).join("")+'</select></div>' : "")+
     '<div class="'+(isLeave ? "grid2" : "grid3e")+'">'+inp("rq-date", isLeave ? sx("ตั้งแต่","From") : sx("วันที่","Date"), "date", pre.date||today, 'min="'+SCHED_START+'"'+(isFix ? ' max="'+tsToday()+'"' : ""))+
       (isLeave ? inp("rq-dateto", sx("ถึง","Through"), "date", pre.date||today, 'min="'+SCHED_START+'"') : inp("rq-from", isFix ? sx("เวลาเข้างาน","Clock in") : sx("เวลาเริ่ม","From"), "time", pre.from)+inp("rq-to", isFix ? sx("เวลาออกงาน","Clock out") : sx("เวลาสิ้นสุด","To"), "time", pre.to))+'</div>'+
     (isFix ? '<div class="grid2">'+inp("rq-bs", sx("พักตั้งแต่ (ถ้าไม่ตรงตาราง)","Break from (if different)"), "time", "")+inp("rq-be", sx("พักถึง","Break to"), "time", "")+'</div>' : "")+
@@ -5636,6 +5693,8 @@ setInterval(function(){
   var e = document.getElementById("ts-elapsed"), k = document.getElementById("ts-clock");
   if(e){ var s = +e.getAttribute("data-in"), d = tsDate(s); e.textContent = tsDur(Math.max(0, tsMin(tsNow(), d) - tsMin(s, d))); }
   if(k) k.textContent = tsHM(tsMin(tsNow(), tsToday()));
+  var b = document.getElementById("ts-brk-long");
+  if(b) b.hidden = tsNow() - (+b.getAttribute("data-at")) <= 3600000;
 }, 10000);
 
 /* ============ pay periods (timesheet phase 3) ============
@@ -5659,13 +5718,14 @@ var PAY_LINES = [
   {k:"hot",   rate:600, th:"OT วันหยุด 3 เท่า",               en:"Overtime on a day off 3×"},
   {k:"hol",   rate:200, th:"ค่าจ้างวันหยุดประเพณี",            en:"Public holiday pay"},
   {k:"cancel",rate:200, th:"ชั่วโมงที่บริษัทยกเลิก",            en:"Cancelled by the company"},
-  {k:"travel",rate:200, th:"ค่าเดินทางวันหยุด",               en:"Travel on a day off"},   /* phase 4 fills this */
+  {k:"travel",rate:200, th:"ค่าเดินทางวันหยุด",               en:"Travel on a day off"},   /* a passenger on the weekly day off: one day's pay */
   {k:"sick",  rate:200, th:"ลาป่วยที่จ่าย",                   en:"Paid sick leave"},
   {k:"personal",rate:200,th:"ลากิจที่จ่าย",                  en:"Paid personal leave"},
+  {k:"vacation",rate:200,th:"พักร้อน",                      en:"Annual leave"},
   {k:"sterile",rate:200, th:"ลาทำหมัน",                     en:"Sterilisation leave"},
   {k:"lvx",   rate:200, th:"วันลาอื่นที่จ่าย",                 en:"Other paid leave"}
 ];
-var PAY_AUTO_LEAVE = ["sick","personal","sterile"];
+var PAY_AUTO_LEAVE = ["sick","personal","vacation","sterile"];
 var PAY_BASE_UNTIL = "2027-04-01", PAY_OFF_MAX = 2160;    /* 8 h a day counts for the first 3 months; 36 h a week */
 function payLineLabel(l){ return sx(l.th, l.en); }
 function payMoney(n){ return Math.round(n).toLocaleString("en-US"); }
@@ -5701,11 +5761,15 @@ function tsPathDate(path, v){
 /* minutes worked on one day, by rate. The 8 hours are counted over the whole
    day, whatever the scheduled finish was. */
 function payWork(code, ds){
-  var x = tsCalc(code, ds), t = x.c ? x.c.t : "", first = Math.min(x.billed, SCHED_DAY_MAX), rest = x.billed - first, m = {};
+  var x = tsCalc(code, ds), t = x.c ? x.c.t : "", m = {}, y = ymd(addDays(parse(ds), -1));
+  function split(d){ var c = campOf(code, d); return !!(c && c.midnight === "split"); }
+  /* a camp that counts by calendar day hands the small hours to the next day */
+  var total = (split(ds) ? ivSum(ivAnd(x.paid, [[-1440, 1440]])) : x.billed) + (split(y) ? ivSum(ivAnd(tsCalc(code, y).paid, [[1440, 4320]])) : 0);
+  var first = Math.min(total, SCHED_DAY_MAX), rest = total - first;
   if(t === "o"){ m.off = first; m.hot = rest; }
   else if(t === "h" || t === "s"){ m.holw = first; m.hot = rest; }
   else { m.reg = first; m.ot = rest; }
-  return {m:m, x:x};
+  return {m:m, x:x, total:total};
 }
 function payWeek(code, ds){
   var out = {reg:0, off:0};
@@ -5761,7 +5825,9 @@ function payCalc(code, p){
     return rec.base[code] ? rec.base[code].min : 0;
   }
   dates.forEach(function(ds){
-    var w = payWork(code, ds), x = w.x, a = x.a, c = x.c, lv = leave[ds], past = ds < today;
+    var w = payWork(code, ds), x = w.x, a = x.a, c = x.c, lv = leave[ds], past = ds < today, cp = campOf(code, ds);
+    /* work on an annual-leave day is paid like work on a public holiday */
+    if(lv && lv.kind === "vacation" && c && c.t === "w"){ w.m.holw = w.m.reg; w.m.hot = w.m.ot; w.m.reg = w.m.ot = 0; }
     Object.keys(w.m).forEach(function(k){ add(ds, k, w.m[k]); });
     if(a && a.in){ var d = days["d"+ds] = days["d"+ds] || {}; d.in = a.in; if(a.out) d.out = a.out; }
     if(c && (c.t === "h" || c.t === "s")) add(ds, "hol", base(ds));
@@ -5769,7 +5835,7 @@ function payCalc(code, p){
       var worked = x.billed > 0;
       if(lv.how === "unpaid") unpaid[lv.kind] = (unpaid[lv.kind]||0) + 1;
       else if(lv.how === "decide") decided("lv_"+lv.id, ds, leaveLabel(lv.kind)+sx(": แผนยังไม่ระบุวิธีคิดค่าจ้าง ให้กรอกชั่วโมงที่จ่ายรวมของงวดนี้",": the plan does not say how this is paid, enter the total hours to pay this period"), "lvx");
-      else if(worked) decided("lw_"+code+"_"+ds, ds, leaveLabel(lv.kind)+sx(": วันนี้มีทั้งวันลาและชั่วโมงทำงาน ให้กรอกชั่วโมงลาที่จ่าย",": this day has both leave and work, enter the leave hours to pay"), lv.kind);
+      else if(worked && lv.kind !== "vacation") decided("lw_"+code+"_"+ds, ds, leaveLabel(lv.kind)+sx(": วันนี้มีทั้งวันลาและชั่วโมงทำงาน ให้กรอกชั่วโมงลาที่จ่าย",": this day has both leave and work, enter the leave hours to pay"), lv.kind);
       else add(ds, lv.kind, schedMins(c));
     }
     if(a && a.in && !a.out) issue("block", "out_"+code+"_"+ds, ds, sx("ไม่ได้กดออกงาน ต้องส่งคำขอแก้เวลา","no clock-out, needs a correction request"));
@@ -5777,8 +5843,16 @@ function payCalc(code, p){
     if(x.uncovered) issue("check", "unc_"+code+"_"+ds+"_"+x.uncovered, ds, sx("ทำงานนอกตาราง "+tsDur(x.uncovered)+" ชม. ที่ไม่มีคำขออนุมัติ จะไม่ได้ค่าจ้างส่วนนี้", tsDur(x.uncovered)+" h outside the schedule with no approved request, will be unpaid"));
     if(x.needReason) issue("check", "why_"+code+"_"+ds, ds, sx("เวลาไม่ตรงตารางและยังไม่มีเหตุผล","off schedule with no reason given"));
     else if(x.done && (x.late || x.left) && !a.ackBy && !a.fixedBy) issue("block", "ack_"+code+"_"+ds, ds, sx("เวลาไม่ตรงตาราง รอ ","off schedule, waiting for ")+member(approverOf(code)).name+sx(" รับทราบในหน้าอนุมัติ"," to look at it under Approvals"));
-    var acts = tsActs(code, ds), brk = x.done ? ivSum(ivAnd([[x.i, x.o]], x.brk.ivs)) : 0;
-    if(brk > 120 || acts.some(function(t){ return t.t === "night" || t.t === "travel"; })) issue("check", "camp_"+code+"_"+ds, ds, sx("มีเวร/เดินทาง หรือพักเกิน 2 ชม. ระบบยังไม่คิดตามกติกาค่าย ให้ตรวจชั่วโมงเอง","night duty, travel or over 2 h of breaks: camp rules are not applied yet, check the hours yourself"));
+    if(x.done && x.brkAll > 120 && !cp && x.brk.how !== "acts") issue("check", "brk_"+code+"_"+ds, ds, sx("พักรวมเกิน 2 ชม. ในวันที่ไม่ใช่ค่าย ระบบหักทั้งหมด ให้ตรวจเวลาพัก","over 2 h of breaks on a day that is not a camp: all of it was deducted, check the breaks"));
+    if(cp && !cp.midnight && ivSum(ivAnd(x.paid, [[1440, 4320]]))) issue("block", "mid_"+cp.id+"_"+code+"_"+ds, ds, sx("ค่าย ","Camp ")+cp.name+sx(": ยังไม่ได้เลือกว่าชั่วโมงหลังเที่ยงคืนนับเป็นของวันไหน (หน้า “ค่าย”)",": which day the hours after midnight belong to is not chosen (under “Camps”)"));
+    if(x.pass && c && c.t === "o" && !w.total) add(ds, "travel", base(ds));
+    else if(x.pass && (!c || c.t !== "w")) decided("tv_"+code+"_"+ds, ds, sx("เดินทางเป็นผู้โดยสารในวันหยุดหรือวันไม่มีตาราง แผนไม่ได้ระบุกรณีนี้ ให้กรอกชั่วโมงที่จ่ายเพิ่ม","riding as a passenger on a day off or unscheduled day: the plan does not cover this case, enter the extra hours to pay"), "travel");
+  });
+  /* duty that was agreed to and then taken off the roster is not paid: someone has to confirm it was not done */
+  state.requests.forEach(function(q){
+    if(q.type !== "duty" || q.code !== code || q.status !== "approved" || dates.indexOf(q.date) < 0) return;
+    if(!campList().some(function(cp){ return campShifts(cp).some(function(s){ return s.req === q.id; }); }))
+      issue("check", "off_"+q.id, q.date, sx("เวร "+q.from+"–"+q.to+" ยินยอมแล้วแต่ถูกเอาออก จะไม่จ่าย ให้ยืนยันว่าไม่ได้อยู่เวรจริง","duty "+q.from+"–"+q.to+" was agreed to, then removed: it will not be paid, confirm it was not done"));
   });
   /* hours the company called off, from the schedule's own log */
   state.schedules.forEach(function(s){ Object.keys(s.log||{}).forEach(function(id){
@@ -5788,7 +5862,7 @@ function payCalc(code, p){
     add(l.date, "cancel", l.cancelMin||0);
     if(!schedHasTime(tsShift(code, l.date)) && payWork(code, l.date).x.billed) issue("check", "cxw_"+id, l.date, sx("บริษัทยกเลิกทั้งวัน แต่มีชั่วโมงทำงานด้วย ระบบจ่ายทั้งสองส่วน","the company cancelled the day but hours were worked: both are paid"));
   }); });
-  if(needBase) issue("base", "base_"+code, dates[0], sx("ฐานชั่วโมงต่อวัน (ใช้กับวันหยุดประเพณี) หลัง 3 เดือนแรกต้องยืนยัน","the day length used for public holidays has to be confirmed after the first 3 months"), {done:!!rec.base[code], val:rec.base[code]});
+  if(needBase) issue("base", "base_"+code, dates[0], sx("ฐานชั่วโมงต่อวัน (ใช้กับวันหยุดประเพณีและเดินทางวันหยุด) หลัง 3 เดือนแรกต้องยืนยัน","the day length used for public holidays and day-off travel has to be confirmed after the first 3 months"), {done:!!rec.base[code], val:rec.base[code]});
   state.requests.forEach(function(r){
     if(r.code !== code || r.type === "outside" || (r.status !== "pending" && r.status !== "consent") || r.date > payEnd(p) || (r.dateTo||r.date) < dates[0]) return;
     issue("block", "req_"+r.id, r.date, reqLabel(r)+" · "+reqStatus(r)+" · "+member(r.status === "consent" ? r.code : r.approver).name);
@@ -5834,6 +5908,7 @@ function payCloseError(p){
   if(payClosed(p)) return sx("งวดนี้ปิดแล้ว","Already closed");
   if(tsToday() <= payEnd(p)) return sx("ปิดได้ตั้งแต่ ","Can be closed from ")+schedDateLabel(ymd(addDays(parse(payEnd(p)), 1)));
   if(payStart(p) > SCHED_START && !payClosed(payPrev(p))) return sx("ต้องปิดงวดก่อนหน้าก่อน","Close the previous period first");
+  if(campAccess !== "ok") return sx("โหลดข้อมูลค่ายไม่ได้ ยอดเวรกลางคืนอาจขาด ให้โหลดหน้าใหม่ก่อนปิดงวด","Camps could not be loaded, so night duty may be missing. Reload before closing");
   var n = payIssues(p).filter(function(i){ return !i.done; }).length;
   return n ? sx("ยังค้าง "+n+" รายการ", n+" item(s) still open") : "";
 }
@@ -5910,7 +5985,7 @@ function payView(){
     return '<div class="tsrow"><span>'+(i.done ? "✓ " : "")+esc([i.name, i.key.indexOf("pub_") ? schedDateLabel(i.date) : "", i.msg].filter(Boolean).join(" · "))+'</span><span>'+btn+'</span></div>';
   }
   var logs = Object.keys(rec.log).map(function(k){ return rec.log[k]; }).sort(function(a, b){ return b.at - a.at; });
-  var cols = PAY_LINES.filter(function(l){ return ["sick","personal","sterile","lvx"].indexOf(l.k) < 0; });
+  var cols = PAY_LINES.filter(function(l){ return ["sick","personal","vacation","sterile","lvx"].indexOf(l.k) < 0; });
   return bar+'<div class="paysteps">'+step(cut, sx("ตัดรอบ","Cut-off"), schedDateLabel(payEnd(p)))+
       step(closed || (cut && !nReq), sx("อนุมัติคำขอให้ครบ","Decide every request")+(nReq ? sx(" · ค้าง "," · open ")+nReq : ""), sx("ก่อนปิดงวด","before closing"), nReq > 0)+
       step(closed, sx("ปิดงวดและส่งบัญชี","Close and send"), closed ? tsStamp(rec.closedAt)+" · "+member(rec.closedBy).name : err || sx("พร้อมปิด","Ready"))+
@@ -5921,10 +5996,10 @@ function payView(){
       (issues.length > open.length ? '<details><summary>'+esc(sx("ตรวจแล้ว ","Checked: ")+(issues.length-open.length))+'</summary>'+issues.filter(function(i){ return i.done; }).map(row).join("")+'</details>' : "")+'</section>' : "")+
     (over.length ? '<section class="tscard warn"><b>'+esc(sx("เกินเพดานชั่วโมงต่อสัปดาห์","Over a weekly ceiling"))+'</b>'+over.map(function(t){ return '<span>'+esc(t)+'</span>'; }).join("")+'</section>' : "")+
     '<div class="paywrap"><table class="paytable wide"><thead><tr><th>'+esc(sx("ผู้ปฏิบัติงาน","Person"))+'</th>'+cols.map(function(l){ return '<th>'+esc(payLineLabel(l))+'<br>'+l.rate+'</th>'; }).join("")+'<th>'+esc(sx("ลาที่จ่าย","Paid leave"))+'<br>200</th><th>'+esc(sx("ลาไม่จ่าย (วัน)","Unpaid leave (days)"))+'</th><th>'+esc(sx("เป็นเงิน (บาท)","Baht"))+'</th></tr></thead><tbody>'+
-      rows.map(function(x){ var lv = ["sick","personal","sterile","lvx"].reduce(function(n, k){ return n + (x.r.lines[k] ? x.r.lines[k].h : 0); }, 0), un = Object.keys(x.r.unpaid).reduce(function(n, k){ return n + x.r.unpaid[k]; }, 0);
+      rows.map(function(x){ var lv = ["sick","personal","vacation","sterile","lvx"].reduce(function(n, k){ return n + (x.r.lines[k] ? x.r.lines[k].h : 0); }, 0), un = Object.keys(x.r.unpaid).reduce(function(n, k){ return n + x.r.unpaid[k]; }, 0);
         return '<tr><th><button class="tslink" data-who="'+esc(x.code)+'">'+esc(x.m.name)+'</button></th>'+cols.map(function(l){ var v = x.r.lines[l.k]; return '<td>'+(v ? v.h.toFixed(1) : "–")+'</td>'; }).join("")+'<td>'+(lv ? lv.toFixed(1) : "–")+'</td><td>'+(un||"–")+'</td><td><b>'+payMoney(x.r.total)+'</b></td></tr>'; }).join("")+
       '<tr class="sum"><th>'+esc(sx("รวมทั้งงวด","Whole period"))+'</th><td colspan="'+(cols.length+2)+'"></td><td>'+payMoney(grand)+'</td></tr></tbody></table></div>'+
-    '<span class="hint">'+esc(sx("ตัวเลข = ชั่วโมงหลังปัดขึ้นเป็น .0/.5 จากนาทีรวมทั้งงวด แยกตามประเภท · นาทีจริงอยู่ในไฟล์ CSV และหน้ารายคน · ค่าเดินทางวันหยุดจะคิดเมื่อระบบค่าย (phase 4) พร้อม","Hours are rounded up to .0/.5 from each kind's total minutes. Raw minutes are in the CSV and per-person view. Travel on a day off waits for the camp module (phase 4)"))+'</span>'+
+    '<span class="hint">'+esc(sx("ตัวเลข = ชั่วโมงหลังปัดขึ้นเป็น .0/.5 จากนาทีรวมทั้งงวด แยกตามประเภท · นาทีจริงอยู่ในไฟล์ CSV และหน้ารายคน","Hours are rounded up to .0/.5 from each kind's total minutes. Raw minutes are in the CSV and per-person view."))+'</span>'+
     '<div class="tsbtns">'+(closed ? (payLockUntil() === payEnd(p) ? '<button class="btn" id="pay-unlock">'+esc(sx("ปลดล็อกงวด","Unlock the period"))+'</button>' : "") : '<button class="btn primary" id="pay-close"'+(err ? " disabled" : "")+'>'+esc(sx("ปิดงวด","Close the period")+(err ? " · "+err : ""))+'</button>')+'</div>'+
     (logs.length ? '<section class="tscard"><b>'+esc(sx("ประวัติการปิดงวด","Closing history"))+'</b>'+logs.map(function(l){ return '<span>'+esc(tsStamp(l.at)+" · "+member(l.by).name+" · "+(l.kind === "close" ? sx("ปิดงวด","closed") : sx("ปลดล็อก","unlocked"))+" · "+payMoney(l.total||0)+sx(" บาท"," THB")+(l.reason ? " · "+l.reason : ""))+'</span>'; }).join("")+'</section>' : "");
 }
@@ -6002,6 +6077,233 @@ function payPrint(p){
   function done(){ window.removeEventListener("afterprint", done); d.remove(); }
   window.addEventListener("afterprint", done);
   window.print();
+}
+
+/* ============ overnight camps, night duty (timesheet phase 4) ============
+   v2/camps/{id} = {id, name, sec, start, end, status:"cancelled"?, reason,
+     people:{CODE:true}, midnight:"start"|"split",
+     shifts:{sid:{id, kind:"duty"|"ot"|"holiday", code, date, from, to, req, removed}}}
+
+   A shift is a plan. It pays only through the consent request in `req`: night
+   duty counts in full once agreed, whether or not anything happened; the other
+   kinds count what was really worked in them. A duty is dated by the evening
+   it belongs to, so 02:00-06:00 on the 15th is the small hours of the 16th.
+   Which day the hours after midnight count towards is a legal question the
+   plan leaves open: `midnight` holds the answer for each camp, with no default. */
+var campAccess = "loading";
+var CAMP_KINDS = {duty:{th:"เวรกลางคืน", en:"Night duty"}, ot:{th:"ทำงานเลยเวลา / OT", en:"Extra hours / OT"}, holiday:{th:"ทำงานวันหยุด", en:"Work on a day off"}};
+function campList(){ return state.camps.filter(function(c){ return c.status !== "cancelled"; }); }
+function campById(id){ return state.camps.filter(function(c){ return c.id === id; })[0] || null; }
+function campOf(code, ds){ return campList().filter(function(c){ return c.start <= ds && c.end >= ds && (c.people||{})[code]; })[0] || null; }
+function campShifts(c){ return Object.keys(c.shifts||{}).map(function(k){ return c.shifts[k]; }).filter(function(s){ return !s.removed; })
+  .sort(function(a, b){ var x = a.date+a.kind+pad2(reqIv(a)[0]), y = b.date+b.kind+pad2(reqIv(b)[0]); return a.date !== b.date ? (a.date < b.date ? -1 : 1) : reqIv(a)[0] - reqIv(b)[0] || (x < y ? -1 : 1); }); }
+/* the interval of a request or shift, in minutes of its own date */
+function reqIv(q){
+  var v = hmIv(q.from, q.to);
+  return v && (q.type || q.kind) === "duty" && v[0] < 720 ? [v[0]+1440, v[1]+1440] : v;
+}
+function campNight(q){ var v = reqIv(q); return v[1] > 1440 ? sx(" (เช้าวันถัดไป)"," (next morning)") : ""; }
+/* agreed duty that is still on the roster */
+function dutyIvs(code, ds){
+  return state.requests.filter(function(q){
+    return q.type === "duty" && q.code === code && q.date === ds && q.status === "approved" &&
+      campList().some(function(c){ return campShifts(c).some(function(s){ return s.req === q.id; }); });
+  }).map(reqIv);
+}
+function campDayLabel(c, ds){ return c.name+" · "+sx("วันที่ ","day ")+(diffDays(parse(c.start), parse(ds))+1)+"/"+(diffDays(parse(c.start), parse(c.end))+1); }
+function shiftReq(s){ return s.req ? state.requests.filter(function(r){ return r.id === s.req; })[0] : null; }
+function shiftStatus(s){ var r = shiftReq(s); return r ? {pending:"", consent:sx("รอยินยอม","Awaiting consent"), approved:sx("ยินยอมแล้ว","Agreed"), declined:sx("ไม่ยินยอม","Declined"), cancelled:sx("ยกเลิกแล้ว","Withdrawn")}[r.status] || r.status : sx("ยังไม่ส่งขอ","Not asked yet"); }
+
+/* checks a shift; returns {rec} or {err} */
+function shiftPlan(c, q){
+  if(!(c.people||{})[q.code]) return {err:sx("คนนี้ไม่ได้อยู่ในค่าย","That person is not on this camp")};
+  if(!CAMP_KINDS[q.kind]) return {err:sx("เลือกประเภท","Choose the kind")};
+  if(!parse(q.date) || q.date < c.start || q.date > c.end) return {err:sx("วันที่ต้องอยู่ในช่วงค่าย","The date must be inside the camp")};
+  if(tsLocked(q.date)) return {err:PAY_LOCKED_MSG()};
+  var v = reqIv(q);
+  if(!v) return {err:sx("ต้องระบุเวลาเริ่มและเวลาสิ้นสุด","Start and end times are required")};
+  if(v[1]-v[0] > 16*60) return {err:sx("ช่วงเวลายาวเกิน 16 ชม. ตรวจเวลาอีกครั้ง","That is over 16 hours, please check the times")};
+  if(campShifts(c).some(function(s){ return s.code === q.code && ivSum(ivAnd([reqIv(s).map(function(m){ return m + 1440*diffDays(parse(q.date), parse(s.date)); })], [v])) > 0; }))
+    return {err:sx("คนนี้มีเวรหรืองานช่วงเวลานี้อยู่แล้ว","This person already has a shift then")};
+  return {rec:{id:uid("sh"), kind:q.kind, code:q.code, date:q.date, from:q.from, to:q.to}};
+}
+/* asks every not-yet-asked person on the camp: {n, errs, own} */
+async function campAsk(id){
+  var c = campById(id), me = currentMember(), up = {}, n = 0, errs = [], own = 0;
+  if(!c || !isManager()) return {n:0, errs:[], own:0};
+  campShifts(c).filter(function(s){ return !s.req; }).forEach(function(s){
+    if(s.code === me.code){ own++; return; }                 /* the other director has to ask */
+    if(s.date < tsToday()){ errs.push(member(s.code).name+" "+schedDateLabel(s.date)+": "+sx("ต้องขอความยินยอมก่อนถึงวันนั้น","consent has to be asked for before the day")); return; }
+    var p = reqPlan({order:true, type:s.kind, code:s.code, date:s.date, from:s.from, to:s.to, reason:c.name, detail:sx(CAMP_KINDS[s.kind].th, CAMP_KINDS[s.kind].en)});
+    if(p.err){ errs.push(member(s.code).name+" "+schedDateLabel(s.date)+": "+p.err); return; }
+    p.rec.camp = c.id; up["requests/"+p.rec.id] = p.rec; up["camps/"+c.id+"/shifts/"+s.id+"/req"] = p.rec.id; n++;
+  });
+  if(n && !(await tsWrite(up))) return {n:0, errs:errs, own:own};
+  return {n:n, errs:errs, own:own};
+}
+/* what taking a shift off the roster writes: {up} or {err} */
+function shiftDrop(c, s, reason, up){
+  var r = shiftReq(s), me = currentMember(), p = "camps/"+c.id+"/shifts/"+s.id;
+  up = up || {};
+  if(tsLocked(s.date)) return {err:PAY_LOCKED_MSG()};
+  if(r && r.status === "consent"){
+    if(r.createdBy !== me.code) return {err:sx("คำขอนี้ส่งโดย ","This request was sent by ")+member(r.createdBy).name+sx(" ต้องให้คนส่งเป็นคนยกเลิก",", who has to withdraw it")};
+    up["requests/"+r.id+"/status"] = "cancelled";
+  }
+  if(r) up[p+"/removed"] = {by:me.code, at:TS_NOW, reason:reason||""}; else up[p] = null;
+  return {up:up};
+}
+
+/* ---- annual leave: 6 working days a year from 2028, up to 3 carried over
+   and used within the following year (carried days are used first) ---- */
+var VAC_START = "2028-01-01", VAC_DAYS = 6, VAC_CARRY = 3;
+/* days one request takes in a year; a month with no schedule yet counts Mon-Fri */
+function vacDays(r, year){
+  return dateRange(r.date, r.dateTo||r.date).filter(function(ds){
+    if(year && ds.slice(0,4) !== String(year)) return false;
+    var c = tsShift(r.code, ds);
+    return c ? c.t === "w" : schedPublished(ds.slice(0,7)) ? false : [0,6].indexOf(parse(ds).getUTCDay()) < 0 && !holidayName(ds);
+  }).length;
+}
+function vacUsed(code, year, exceptId){
+  return state.requests.reduce(function(n, r){ return n + (r.type === "leave" && r.leave === "vacation" && r.code === code && r.id !== exceptId && (r.status === "approved" || r.status === "pending") ? vacDays(r, year) : 0); }, 0);
+}
+function vacCarry(code, year){
+  if(+year <= +VAC_START.slice(0,4)) return 0;
+  var left = VAC_DAYS - Math.max(0, vacUsed(code, +year-1) - vacCarry(code, +year-1));
+  return Math.max(0, Math.min(VAC_CARRY, left));
+}
+function vacLeft(code, year, exceptId){ return String(year) < VAC_START.slice(0,4) ? 0 : VAC_DAYS + vacCarry(code, year) - vacUsed(code, year, exceptId); }
+/* yearly chores that are due now, for the approvals page */
+function yearlyNotes(){
+  var t = tsToday(), y = +t.slice(0,4), out = [];
+  if(t.slice(5) >= "11-01"){
+    if(Object.keys(holidaysOf(String(y+1))).length < 13) out.push(sx("ยังไม่ได้กำหนดวันหยุดตามประเพณีปี ","Public holidays are not set for ")+schedYear(y+1)+sx(" (อย่างน้อย 13 วัน) ตั้งได้ที่ตารางทีม → วันหยุดประเพณี"," (at least 13 days): Team schedule → Public holidays"));
+    if(t >= VAC_START) state.team.forEach(function(m){ var l = vacLeft(m.code, y); if(l > 0) out.push(m.name+sx(" เหลือพักร้อน "," has ")+l+sx(" วัน ยกไปปีหน้าได้ไม่เกิน "," day(s) of annual leave left; at most ")+VAC_CARRY+sx(" วัน"," carry over")); });
+  }
+  if(t >= VAC_START && t.slice(5) <= "01-31") state.team.forEach(function(m){ if(!vacUsed(m.code, y)) out.push(m.name+sx(" ยังไม่ได้เลือกวันพักร้อนปีนี้"," has not chosen annual leave days for this year")); });
+  return out;
+}
+
+/* ---- screens ---- */
+function campRoster(c, ds, mine){
+  var list = campShifts(c).filter(function(s){ return s.kind === "duty" && (!ds || s.date === ds) && (shiftReq(s)||{}).status === "approved"; });
+  return list.map(function(s){ return tsRow('<span class="tsmono">'+esc(s.from+"–"+s.to)+'</span>'+esc(campNight(s)), (s.code === mine ? '<b>'+esc(member(s.code).name+sx(" (คุณ)"," (you)"))+'</b>' : esc(member(s.code).name))); }).join("");
+}
+function campClockCard(code, ds, open){
+  var c = campOf(code, ds), acts = tsActs(code, ds), last = acts[acts.length-1];
+  if(!open && !c) return "";
+  var html = "", OPTS = [["work",""],["break",""],["night",""],["called",""],["sleep",""],["travel","pass"],["travel","drive"],["travel","care"]];
+  if(open){
+    var body = '<div class="tsacts">'+OPTS.map(function(p){ var on = last ? last.t === p[0] && (last.mode||"") === p[1] : p[0] === "work"; return '<button class="btn sm'+(on ? " primary" : "")+'" data-act="'+p[0]+'" data-mode="'+p[1]+'" aria-pressed="'+on+'">'+esc(actLabel({t:p[0], mode:p[1]}))+'</button>'; }).join("")+'</div>'+
+      (last && last.t === "break" ? '<div id="ts-brk-long" data-at="'+last.at+'"'+(tsNow()-last.at > 3600000 ? "" : " hidden")+' class="scherr">'+esc(sx("กดพักมาเกิน 1 ชม.แล้ว ถ้ากลับมาทำงานให้กด “ทำงาน”","On break for over an hour. If you are back, press “Work”"))+'</div>' : "")+
+      '<span class="hint">'+esc(sx("กดเมื่อเปลี่ยนกิจกรรม · พักรวมเกิน 2 ชม. ส่วนที่เกินนับเป็นเวลาทำงาน · นอนพักนอกเวรไม่นับ · ถูกเรียกนับตามเวลาที่ทำจริง · ผู้โดยสารนอกเวลาตามตารางไม่นับ ขับรถหรือดูแลผู้เข้าร่วมนับ","Press when the activity changes. Breaks over 2 h in total count as work; sleeping off duty does not; being called counts for the time worked. Riding as a passenger outside your hours does not count, driving or minding participants does"))+'</span>'+
+      (c ? '<span class="hint">'+esc(sx("ค้างคืน: กด “นอนพัก” ก่อนนอน แล้วกดออกงานของวันนี้ในตอนเช้า ก่อนกดเข้างานวันใหม่","Staying over: press “Sleep” at night, then clock out in the morning before clocking in for the new day"))+'</span>' : "");
+    html += c ? '<section class="tscard"><b>'+esc(sx("ตอนนี้กำลังทำอะไร","What are you doing now?"))+'</b>'+body+'</section>'
+      : '<details class="tscard" id="ts-camp"'+(acts.length || view.tsCamp ? " open" : "")+'><summary>'+esc(sx("วันเดินทาง: บันทึกกิจกรรม","Travel day: log activities"))+'</summary>'+body+'</details>';
+  }
+  var roster = c ? campRoster(c, ds, code) : "";
+  if(roster) html += '<section class="tscard"><div class="tsrow"><b>'+esc(sx("เวรกลางคืน · คืนนี้","Night duty tonight"))+'</b></div>'+roster+'<span class="hint">'+esc(sx("เวรนับเต็มแม้ไม่มีเหตุการณ์","Duty counts in full even if nothing happens"))+'</span></section>';
+  return html;
+}
+function campMine(code){
+  var t = tsToday(), list = campList().filter(function(c){ return c.end >= t && (c.people||{})[code]; }).sort(function(a, b){ return a.start < b.start ? -1 : 1; });
+  return list.map(function(c){
+    var duty = campShifts(c).filter(function(s){ return s.code === code && s.req; });
+    return '<section class="tscard"><div class="tsrow"><b>'+esc(c.name)+'</b><span class="schchip">'+esc(sx("ค่าย","Camp"))+'</span></div><span>'+esc(schedDateLabel(c.start)+" – "+schedDateLabel(c.end))+'</span>'+
+      duty.map(function(s){ return tsRow(esc(schedDateLabel(s.date)+" · "+sx(CAMP_KINDS[s.kind].th, CAMP_KINDS[s.kind].en)+" "+s.from+"–"+s.to+campNight(s)), esc(shiftStatus(s))); }).join("")+'</section>'; }).join("");
+}
+function campView(){
+  var t = tsToday(), all = campList().sort(function(a, b){ return a.start < b.start ? 1 : -1; });
+  return '<div class="tripbar"><b>'+esc(sx("ค่ายค้างคืนและความยินยอม","Overnight camps and consent"))+'</b><div class="spacer"></div><button class="btn sm primary" id="cp-new">+ '+esc(sx("เพิ่มค่าย","Add a camp"))+'</button></div>'+
+    (all.map(function(c){
+      var list = campShifts(c), todo = list.filter(function(s){ return !s.req; }).length, night = list.some(function(s){ return reqIv(s)[1] > 1440; });
+      return '<section class="tscard"><div class="tsrow"><b class="tsproj">'+esc(c.name)+'</b><span class="schchip'+(c.end >= t ? " pub" : "")+'">'+esc(c.end >= t ? sx("กำลังจะถึง / อยู่ในค่าย","Upcoming / on now") : sx("จบแล้ว","Over"))+'</span></div>'+
+        '<span>'+esc(schedDateLabel(c.start)+" – "+schedDateLabel(c.end)+" · "+Object.keys(c.people||{}).map(function(k){ return member(k).name; }).join(", "))+'</span>'+
+        (night && !c.midnight ? '<span class="scherr">'+esc(sx("ยังไม่ได้เลือกว่าชั่วโมงหลังเที่ยงคืนนับเป็นของวันไหน กด “แก้ไขค่าย” (ปิดงวดไม่ได้จนกว่าจะเลือก)","Which day the hours after midnight belong to is not chosen yet: “Edit camp” (the pay period cannot close until it is)"))+'</span>' : "")+
+        (list.map(function(s){ var r = shiftReq(s); return '<div class="tsreq"><div class="tsrow"><span>'+esc(schedDateLabel(s.date)+" · "+member(s.code).name+" · "+sx(CAMP_KINDS[s.kind].th, CAMP_KINDS[s.kind].en))+' <span class="tsmono">'+esc(s.from+"–"+s.to)+'</span>'+esc(campNight(s))+'</span><span><span class="schchip'+(r ? " st-"+esc(r.status) : "")+'">'+esc(shiftStatus(s))+'</span> <button class="tslink" data-cpx="'+esc(c.id+"|"+s.id)+'">'+esc(sx("เอาออก","Remove"))+'</button></span></div></div>'; }).join("") || '<span class="hint">'+esc(sx("ยังไม่มีเวรหรืองานนอกตาราง","No duties or extra work yet"))+'</span>')+
+        '<div class="tsbtns"><button class="btn" data-cpe="'+esc(c.id)+'">'+esc(sx("แก้ไขค่าย","Edit camp"))+'</button><button class="btn" data-cps="'+esc(c.id)+'">+ '+esc(sx("เวร / งานนอกตาราง","Duty / extra work"))+'</button>'+(todo ? '<button class="btn primary" data-cpa="'+esc(c.id)+'">'+esc(sx("ส่งขอความยินยอม ","Ask for consent: ")+todo)+'</button>' : "")+'</div></section>'; }).join("") ||
+      '<section class="tscard"><span class="hint">'+esc(sx("ยังไม่มีค่าย เพิ่มค่ายเพื่อจัดเวรกลางคืนและขอความยินยอมเป็นรายค่าย","No camps yet. Add one to plan night duty and ask for consent camp by camp"))+'</span></section>');
+}
+function wireCamp(){
+  function each(attr, fn){ document.querySelectorAll("#viewport ["+attr+"]").forEach(function(el){ el.onclick = function(){ fn(el.getAttribute(attr), el); }; }); }
+  var n = document.getElementById("cp-new"); if(n) n.onclick = function(){ openCamp(null); };
+  each("data-cpe", function(id){ openCamp(campById(id)); });
+  each("data-cps", function(id){ openShift(campById(id)); });
+  each("data-cpa", function(id, el){ el.disabled = true; campAsk(id).then(function(r){
+    var msg = r.errs.slice(); if(r.own) msg.push(sx("เวรของคุณเอง "+r.own+" รายการ ต้องให้กรรมการอีกคนเป็นคนส่ง", r.own+" of your own shift(s): the other director has to ask"));
+    render(); if(r.n) msg.unshift(sx("ส่งแล้ว ","Sent: ")+r.n+sx(" รายการ","")); schedToast(msg.join(" · ")); }); });
+  each("data-cpx", function(k){
+    var p = k.split("|"), c = campById(p[0]), s = c.shifts[p[1]], r = shiftReq(s);
+    if(!r){ var d = shiftDrop(c, s); if(d.err) schedToast(d.err); else tsWrite(d.up).then(function(){ render(); }); return; }
+    askText(sx("เอาออกจากตารางเวร","Take off the roster"), sx("เหตุผล (จำเป็น)","Reason (required)"), sx("เอาออก","Remove"), async function(v){ var d = shiftDrop(c, s, v); if(d.err){ schedShowErr(d.err); return false; } return tsWrite(d.up); },
+      r.status === "approved" && s.kind === "duty" ? '<p style="margin:0">'+esc(sx("พนักงานยินยอมแล้ว เมื่อเอาออก เวรนี้จะไม่ถูกคิดเงิน","The employee has agreed. Once removed, this duty is no longer paid"))+'</p>' : "");
+  });
+}
+function openCamp(c){
+  var cur = c || {name:"", people:{}, start:"", end:""}, today = tsToday() < SCHED_START ? SCHED_START : tsToday();
+  modal(c ? sx("แก้ไขค่าย","Edit camp") : sx("เพิ่มค่าย","Add a camp"),
+    '<div class="field"><label for="cp-name">'+esc(sx("ชื่อค่าย","Camp name"))+'</label><input id="cp-name" value="'+esc(cur.name)+'"></div>'+schedProjectField(cur.sec||"")+
+    '<div class="grid2"><div class="field"><label for="cp-s">'+esc(sx("วันเริ่ม","First day"))+'</label><input id="cp-s" type="date" min="'+SCHED_START+'" value="'+esc(cur.start||today)+'"></div><div class="field"><label for="cp-e">'+esc(sx("วันสุดท้าย","Last day"))+'</label><input id="cp-e" type="date" min="'+SCHED_START+'" value="'+esc(cur.end||today)+'"></div></div>'+
+    '<div class="field"><label>'+esc(sx("ใครไปบ้าง","Who is going"))+'</label><div class="tsacts" style="margin:0">'+state.team.map(function(m){ return '<label class="chk"><input type="checkbox" data-cpp="'+esc(m.code)+'"'+((cur.people||{})[m.code] ? " checked" : "")+'><span>'+esc(m.name)+'</span></label>'; }).join("")+'</div></div>'+
+    '<div class="field"><label for="cp-mid">'+esc(sx("ชั่วโมงหลังเที่ยงคืนนับเป็นของวันไหน","Hours after midnight belong to"))+'</label><select id="cp-mid">'+[["",sx("— ยังไม่เลือก (ถามทนายก่อน) —","— not chosen yet (ask the lawyer) —")],["start",sx("วันที่เริ่มเวร","The day the duty started")],["split",sx("แยกตามวันปฏิทิน","Each calendar day separately")]].map(function(o){ return '<option value="'+o[0]+'"'+((cur.midnight||"")===o[0]?" selected":"")+'>'+esc(o[1])+'</option>'; }).join("")+'</select>'+
+      '<span class="hint">'+esc(sx("มีผลกับ OT และอัตราวันหยุด เช่น เวรคืนวันทำงานที่ข้ามไปวันหยุด","Affects overtime and day-off rates, e.g. a duty that runs from a working day into a day off"))+'</span></div><span class="scherr" id="sc-err" role="alert"></span>',
+    (c ? '<button class="btn" id="cp-cancel">'+esc(sx("ยกเลิกค่ายนี้","Cancel this camp"))+'</button>' : "")+'<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(tr("save_btn"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  el("m-cancel").onclick = closeModal;
+  if(c) el("cp-cancel").onclick = function(){
+    askText(sx("ยกเลิกค่าย ","Cancel ")+c.name, sx("เหตุผล (จำเป็น)","Reason (required)"), sx("ยกเลิกค่าย","Cancel the camp"), async function(v){
+      var up = {}, err = campPlan(c, c).err || "";
+      campShifts(c).forEach(function(s){ var d = shiftDrop(c, s, v, up); if(d.err) err = d.err; });
+      if(err){ schedShowErr(err); return false; }
+      /* the camp record itself carries the cancellation; its shifts stay as evidence */
+      Object.keys(up).forEach(function(k){ if(k.indexOf("camps/") === 0) delete up[k]; });
+      up["camps/"+c.id+"/status"] = "cancelled"; up["camps/"+c.id+"/reason"] = v;
+      return tsWrite(up);
+    }, '<p style="margin:0">'+esc(sx("เวรทั้งหมดของค่ายจะไม่ถูกคิดเงิน ส่วนชั่วโมงในตารางงานต้องแก้ที่ตารางทีมแยกต่างหาก","None of its duties will be paid. Hours in the work schedule have to be changed separately under Team schedule"))+'</p>');
+  };
+  el("m-ok").onclick = async function(){
+    var q = {name:el("cp-name").value.trim(), sec:el("sc-sec").value, start:el("cp-s").value, end:el("cp-e").value, midnight:el("cp-mid").value, people:{}};
+    document.querySelectorAll("[data-cpp]").forEach(function(x){ if(x.checked) q.people[x.getAttribute("data-cpp")] = true; });
+    var p = campPlan(c, q);
+    if(p.err) return schedShowErr(p.err);
+    el("m-ok").disabled = true;
+    if(await tsWrite(p.up)){ closeModal(); render(); } else if(el("m-ok")) el("m-ok").disabled = false;
+  };
+}
+/* what saving a camp writes: {up} or {err} */
+function campPlan(c, q){
+  if(!isManager()) return {err:sx("เฉพาะผู้อนุมัติ","Directors only")};
+  if(!q.name) return {err:sx("ต้องมีชื่อค่าย","A name is required")};
+  if(!parse(q.start) || !parse(q.end) || q.end < q.start || q.start < SCHED_START) return {err:sx("ช่วงวันที่ไม่ถูกต้อง","The dates are not valid")};
+  if(diffDays(parse(q.start), parse(q.end)) > 30) return {err:sx("ค่ายยาวเกิน 31 วัน ตรวจวันที่อีกครั้ง","Over 31 days, please check the dates")};
+  if(!Object.keys(q.people||{}).length) return {err:sx("เลือกคนที่ไปอย่างน้อย 1 คน","Choose at least one person")};
+  if(tsLocked(c && c.start < q.start ? c.start : q.start)) return {err:PAY_LOCKED_MSG()};
+  if(campList().some(function(o){ return (!c || o.id !== c.id) && o.start <= q.end && o.end >= q.start && Object.keys(q.people).some(function(k){ return (o.people||{})[k]; }); })) return {err:sx("มีคนที่อยู่ในค่ายอื่นช่วงเดียวกันแล้ว","Someone is already on another camp in these dates")};
+  if(c && campShifts(c).some(function(s){ return s.date < q.start || s.date > q.end || !q.people[s.code]; })) return {err:sx("มีเวรอยู่นอกช่วงวันที่หรือของคนที่เอาออก ให้เอาเวรนั้นออกก่อน","A shift falls outside the dates or belongs to someone removed: take it off first")};
+  var id = c ? c.id : uid("cp"), up = {}, p = "camps/"+id+"/";
+  up[p+"id"] = id; ["name","start","end"].forEach(function(k){ up[p+k] = q[k]; });
+  up[p+"sec"] = q.sec || null; up[p+"midnight"] = q.midnight || null; up[p+"people"] = q.people;
+  return {up:up, id:id};
+}
+function openShift(c){
+  modal(sx("เวร / งานนอกตาราง · ","Duty / extra work · ")+c.name,
+    '<div class="grid2"><div class="field"><label for="sh-who">'+esc(sx("ใคร","Who"))+'</label><select id="sh-who">'+Object.keys(c.people||{}).map(function(k){ return '<option value="'+esc(k)+'">'+esc(member(k).name)+'</option>'; }).join("")+'</select></div>'+
+    '<div class="field"><label for="sh-kind">'+esc(sx("ประเภท","Kind"))+'</label><select id="sh-kind">'+Object.keys(CAMP_KINDS).map(function(k){ return '<option value="'+k+'">'+esc(sx(CAMP_KINDS[k].th, CAMP_KINDS[k].en))+'</option>'; }).join("")+'</select></div></div>'+
+    '<div class="grid3e"><div class="field"><label for="sh-d">'+esc(sx("คืนวันที่ / วันที่","Night of / date"))+'</label><input id="sh-d" type="date" min="'+esc(c.start)+'" max="'+esc(c.end)+'" value="'+esc(c.start)+'"></div><div class="field"><label for="sh-f">'+esc(sx("ตั้งแต่","From"))+'</label><input id="sh-f" type="time" value="22:00"></div><div class="field"><label for="sh-t">'+esc(sx("ถึง","To"))+'</label><input id="sh-t" type="time" value="02:00"></div></div>'+
+    '<span class="hint" id="sh-info"></span><span class="scherr" id="sc-err" role="alert"></span>',
+    '<div class="spacer"></div><button class="btn" id="m-cancel">'+esc(tr("cancel"))+'</button><button class="btn primary" id="m-ok">'+esc(sx("เพิ่ม","Add"))+'</button>');
+  function el(id){ return document.getElementById(id); }
+  function read(){ return {code:el("sh-who").value, kind:el("sh-kind").value, date:el("sh-d").value, from:el("sh-f").value, to:el("sh-t").value}; }
+  function sync(){ var q = read(), v = reqIv(q); el("sh-info").textContent = v && parse(q.date) ? tsDur(v[1]-v[0])+sx(" ชม. · "," h · ")+schedDateLabel(ymd(addDays(parse(q.date), v[0] >= 1440 ? 1 : 0)))+" "+q.from+" → "+schedDateLabel(ymd(addDays(parse(q.date), v[1] >= 1440 ? 1 : 0)))+" "+q.to : ""; }
+  document.querySelectorAll("#scrim input,#scrim select").forEach(function(e){ e.addEventListener("change", sync); }); sync();
+  el("m-cancel").onclick = closeModal;
+  el("m-ok").onclick = async function(){
+    var p = shiftPlan(campById(c.id), read()), up = {};
+    if(p.err) return schedShowErr(p.err);
+    up["camps/"+c.id+"/shifts/"+p.rec.id] = p.rec;
+    if(await tsWrite(up)){ closeModal(); render(); }
+  };
 }
 
 /* ============ work-hours summary ============ */
@@ -7593,7 +7895,7 @@ function openTeam(){
       var n = document.querySelector('[data-tn="'+i+'"]').value.trim();
       var k = document.querySelector('[data-tk="'+i+'"]').value;
       var em = document.querySelector('[data-te="'+i+'"]').value.trim();
-      if(c && c !== m.code && state.attendance.concat(state.requests).some(function(x){ return x.code === m.code; })){
+      if(c && c !== m.code && (state.attendance.concat(state.requests).some(function(x){ return x.code === m.code; }) || state.camps.some(function(x){ return (x.people||{})[m.code]; }))){
         schedToast(sx("เปลี่ยนรหัสของ "+m.name+" ไม่ได้ เพราะมีประวัติลงเวลาหรือคำขอแล้ว", "The code for "+m.name+" cannot change: it already has time records or requests"));
         c = m.code;
       }
